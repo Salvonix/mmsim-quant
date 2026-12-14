@@ -1,0 +1,30 @@
+# Build output
+build/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+
+# Visual Studio / IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+dist/
+
+# Collected market data (keep only small samples in tests/fixtures)
+data/raw/
+data/clean/
+
+# OS
+.DS_Store
+Thumbs.db

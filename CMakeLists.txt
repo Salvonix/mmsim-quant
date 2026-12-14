@@ -1,0 +1,54 @@
+cmake_minimum_required(VERSION 3.21)
+project(mmsim VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(MMSIM_BUILD_TESTS "Build the C++ unit tests" OFF)
+option(MMSIM_WITH_OPTLIB "Link optlib for pricing and Greeks" OFF)
+
+include(FetchContent)
+
+add_library(mmsim
+    cpp/src/version.cpp
+)
+add_library(mmsim::mmsim ALIAS mmsim)
+target_include_directories(mmsim PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cpp/include>
+)
+
+if(MSVC)
+    target_compile_options(mmsim PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mmsim PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(MMSIM_WITH_OPTLIB)
+    # Pin optlib to a tagged release once it exports the optlib::optlib target.
+    FetchContent_Declare(
+        optlib
+        GIT_REPOSITORY https://github.com/Salvonix/optlib-quant.git
+        GIT_TAG        v0.1.0
+    )
+    FetchContent_MakeAvailable(optlib)
+    target_link_libraries(mmsim PUBLIC optlib::optlib)
+    target_compile_definitions(mmsim PUBLIC MMSIM_WITH_OPTLIB=1)
+endif()
+
+if(MMSIM_BUILD_TESTS)
+    enable_testing()
+    FetchContent_Declare(
+        doctest
+        GIT_REPOSITORY https://github.com/doctest/doctest.git
+        GIT_TAG        v2.4.11
+    )
+    FetchContent_MakeAvailable(doctest)
+
+    add_executable(mmsim_tests
+        cpp/tests/test_main.cpp
+        cpp/tests/test_version.cpp
+    )
+    target_link_libraries(mmsim_tests PRIVATE mmsim::mmsim doctest::doctest)
+    add_test(NAME mmsim_tests COMMAND mmsim_tests)
+endif()

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mmsim"
+version = "0.1.0"
+description = "Options market-making simulator: order book, optlib-powered quoting and hedging, P&L attribution."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "pandas",
+    "pyarrow",
+]
+
+[project.optional-dependencies]
+collector = ["yfinance"]
+dev = ["pytest"]
+# Add once optlib is tagged:
+# optlib = ["optlib @ git+https://github.com/Salvonix/optlib-quant.git@v0.1.0"]
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
