@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(mmsim VERSION 0.1.0 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -29,7 +29,7 @@ if(MMSIM_WITH_OPTLIB)
     FetchContent_Declare(
         optlib
         GIT_REPOSITORY https://github.com/Salvonix/optlib-quant.git
-        GIT_TAG        v0.1.0
+        GIT_TAG        v0.1.1
     )
     FetchContent_MakeAvailable(optlib)
     target_link_libraries(mmsim PUBLIC optlib::optlib)
@@ -41,14 +41,16 @@ if(MMSIM_BUILD_TESTS)
     FetchContent_Declare(
         doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
-        GIT_TAG        v2.4.11
+        GIT_TAG        v2.4.12
     )
     FetchContent_MakeAvailable(doctest)
 
     add_executable(mmsim_tests
         cpp/tests/test_main.cpp
         cpp/tests/test_version.cpp
+        cpp/tests/test_optlib_link.cpp
     )
     target_link_libraries(mmsim_tests PRIVATE mmsim::mmsim doctest::doctest)
+    target_compile_definitions(mmsim_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
     add_test(NAME mmsim_tests COMMAND mmsim_tests)
 endif()

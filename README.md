@@ -1,6 +1,6 @@
 # mmsim
 
-A C++17 options market-making simulator. A limit order book matches orders from a simulated market; a market maker quotes options around fair values and Greeks from [optlib](https://github.com/Salvonix/optlib-quant), delta-hedges its inventory, and a backtester splits the P&L into spread earned, hedging cost and volatility P&L. Market data comes from real SPY bars and option chains collected from Yahoo Finance, or from synthetic paths.
+A C++ options market-making simulator. A limit order book matches orders from a simulated market; a market maker quotes options around fair values and Greeks from [optlib](https://github.com/Salvonix/optlib-quant), delta-hedges its inventory, and a backtester splits the P&L into spread earned, hedging cost and volatility P&L. Market data comes from real SPY bars and option chains collected from Yahoo Finance, or from synthetic paths.
 
 > Status: early scaffold. The phases below are the plan, not finished features.
 
@@ -18,7 +18,7 @@ The simulator reads market data through one interface with two implementations, 
 
 ## Roadmap
 
-0. Data collector: SPY bar and option-chain snapshots (collector done; scheduling next)
+0. Data collector: SPY bar and option-chain snapshots (collector done; scheduling next)---(DONE)
 1. Limit order book: price-time priority, add / cancel / modify / match, tests and latency benchmarks
 2. Simulator and a fixed-spread quoter
 3. Greeks-aware quoting and delta hedging with optlib
@@ -27,8 +27,9 @@ The simulator reads market data through one interface with two implementations, 
 
 ## Build and test
 
-Requires a C++17 compiler, CMake 3.21 or newer, and Python 3.11 or newer.
+Requires a C++ compiler, CMake 3.21 or newer, and Python 3.11 or newer.
 
+Building C++ part:
 ```
 cmake -S . -B build -DMMSIM_BUILD_TESTS=ON
 cmake --build build --config Release
@@ -45,6 +46,25 @@ Python package:
 pip install -e ".[dev]"
 pytest -q
 ```
+
+Run python tests:
+
+```
+pytest -q
+```
+
+Run python collector:
+
+```
+python -m mmsim.collector --root data
+```
+
+Look what have been collected:
+
+```
+python -c "from mmsim.data.loader import load_chain, load_bars; c = load_chain(root='data'); print(c.head()); print(len(c), 'quotes'); print(load_bars(root='data').tail())"
+```
+
 
 ## Layout
 
