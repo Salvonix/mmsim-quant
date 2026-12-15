@@ -18,7 +18,7 @@ The simulator reads market data through one interface with two implementations, 
 
 ## Roadmap
 
-0. Data collector: scheduled SPY bar and option-chain snapshots
+0. Data collector: SPY bar and option-chain snapshots (collector done; scheduling next)
 1. Limit order book: price-time priority, add / cancel / modify / match, tests and latency benchmarks
 2. Simulator and a fixed-spread quoter
 3. Greeks-aware quoting and delta hedging with optlib
@@ -49,16 +49,17 @@ pytest -q
 ## Layout
 
 ```
-collector/            Yahoo Finance collector and validation rules
 data/                 collected data (raw and clean); only small samples are committed
 cpp/include/mmsim/    public headers
 cpp/src/              implementations
 cpp/tests/            C++ unit tests (run through ctest)
 bindings/             pybind11 module
-python/mmsim/         Python layer: data loader, backtester, attribution
+python/mmsim/         Python layer
+  collector/          Yahoo Finance collector: fetch, validate, store (python -m mmsim.collector)
+  data/               schema and loader for collected data
 tests/                pytest suite and small offline fixtures
 notebooks/            experiments, outputs committed
 docs/                 design notes
 ```
 
-Tests never touch the network; they run on the fixtures in `tests/fixtures/`.
+Tests never touch the network; they run on small Yahoo-shaped frames built in `tests/conftest.py`.
