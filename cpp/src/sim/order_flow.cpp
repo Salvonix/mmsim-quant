@@ -26,11 +26,12 @@ void OrderFlowGenerator::schedule_after(Timestamp t) {
     next_ = t + std::max(gap, std::chrono::nanoseconds{1});  // always move forward
 }
 
-void OrderFlowGenerator::run_until(ManualClock& clock, Timestamp end) {
+void OrderFlowGenerator::run_until(ManualClock& clock, Timestamp end, const std::function<void(Timestamp)>& after_each) {
     while (next_ <= end) {
         const Timestamp t = next_;
         clock.set(t);
         fire(t);
+        if (after_each) after_each(t);
         schedule_after(t);
     }
     clock.set(end);

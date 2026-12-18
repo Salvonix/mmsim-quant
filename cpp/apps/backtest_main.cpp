@@ -1,0 +1,53 @@
+// mmsim_backtest: run one simulated session and print the results.
+//
+//   mmsim_backtest              random-walk fair value, seed 1
+//   mmsim_backtest 7            seed 7 (both the fair value and the simulated traders)
+//   mmsim_backtest 7 constant   fair value never moves: P&L is all spread
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#include "mmsim/backtest/backtest.hpp"
+
+namespace {
+
+void money(const char* label, std::int64_t ticks_times_contracts) {
+    // 1 tick ($0.01) x 1 contract (100 shares) = $1
+    std::printf("  %-22s %+10lld $\n", label, static_cast<long long>(ticks_times_contracts));
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    mmsim::BacktestConfig config;
+    if (argc > 1) {
+        const std::uint64_t seed = std::strtoull(argv[1], nullptr, 10);
+        config.fair_seed = seed;
+        config.flow.seed = seed;
+    }
+    config.constant_fair_value = (argc > 2 && std::string(argv[2]) == "constant");
+
+    const mmsim::BacktestResult r = mmsim::run_backtest(config);
+
+    std::printf("mmsim backtest: %s, one 6h30 session, seed %llu%s\n", config.symbol.c_str(),
+                static_cast<unsigned long long>(config.fair_seed),
+                config.constant_fair_value ? ", constant fair value" : "");
+    std::printf("\nmarket\n");
+    std::printf("  fair value             %.2f -> %.2f $\n", r.start_theo / 100.0, r.final_theo / 100.0);
+    std::printf("  simulated orders       %zu passive, %zu aggressive, %zu cancels\n", r.flow.passive,
+                r.flow.aggressive, r.flow.cancels);
+    std::printf("\nmarket maker (quotes theo +/- %lld ticks, %lld per side, limit %lld)\n",
+                static_cast<long long>(config.mm.half_spread), static_cast<long long>(config.mm.quote_qty),
+                static_cast<long long>(config.mm.max_position));
+    std::printf("  orders / modifies      %zu / %zu\n", r.mm.orders_sent, r.mm.modifies);
+    std::printf("  fills / volume         %zu / %lld contracts\n", r.mm.fills, static_cast<long long>(r.mm.volume));
+    std::printf("  max |position|         %lld\n", static_cast<long long>(r.mm.max_abs_position));
+    std::printf("  final position         %lld\n", static_cast<long long>(r.final_position));
+    std::printf("\nP&L (ticks x contracts = $ with the 100-share multiplier)\n");
+    money("spread earned (edge)", r.edge_pnl);
+    money("inventory", r.inventory_pnl);
+    money("total", r.total_pnl);
+    return 0;
+}

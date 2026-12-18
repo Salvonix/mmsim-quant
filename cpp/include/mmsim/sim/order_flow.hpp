@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <random>
 #include <vector>
+#include <functional>
 
 #include "mmsim/sim/fair_value.hpp"
 #include "mmsim/sim/sim_venue.hpp"
@@ -50,7 +51,9 @@ public:
 
     // Runs every event up to and including `end`, moving `clock` to each event's time so
     // that everything the venue reports carries that time. Leaves the clock at `end`.
-    void run_until(ManualClock& clock, Timestamp end);
+    // If given, `after_each` runs after every event, still at that event's time: this is
+    // where a backtest lets the strategy react.
+    void run_until(ManualClock& clock, Timestamp end, const std::function<void(Timestamp)>& after_each = {});
 
     const OrderFlowStats& stats() const noexcept { return stats_; }
     std::size_t resting_orders() const noexcept { return resting_.size(); }

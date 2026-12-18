@@ -15,6 +15,8 @@ add_library(mmsim
     cpp/src/sim/sim_venue.cpp
     cpp/src/book/order_book.cpp
     cpp/src/sim/order_flow.cpp
+    cpp/src/strategy/simple_market_maker.cpp
+    cpp/src/backtest/backtest.cpp
 )
 add_library(mmsim::mmsim ALIAS mmsim)
 target_include_directories(mmsim PUBLIC
@@ -39,6 +41,9 @@ if(MMSIM_WITH_OPTLIB)
     target_compile_definitions(mmsim PUBLIC MMSIM_WITH_OPTLIB=1)
 endif()
 
+add_executable(mmsim_backtest cpp/apps/backtest_main.cpp)
+target_link_libraries(mmsim_backtest PRIVATE mmsim::mmsim)
+
 if(MMSIM_BUILD_TESTS)
     enable_testing()
     FetchContent_Declare(
@@ -57,6 +62,7 @@ if(MMSIM_BUILD_TESTS)
         cpp/tests/test_optlib_link.cpp
         cpp/tests/test_venue.cpp
         cpp/tests/test_sim_venue.cpp
+        cpp/tests/test_market_maker.cpp
     )
     target_link_libraries(mmsim_tests PRIVATE mmsim::mmsim doctest::doctest)
     target_compile_definitions(mmsim_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
