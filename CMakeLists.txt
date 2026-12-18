@@ -14,6 +14,7 @@ add_library(mmsim
     cpp/src/version.cpp
     cpp/src/sim/sim_venue.cpp
     cpp/src/book/order_book.cpp
+    cpp/src/sim/order_flow.cpp
 )
 add_library(mmsim::mmsim ALIAS mmsim)
 target_include_directories(mmsim PUBLIC
@@ -50,6 +51,9 @@ if(MMSIM_BUILD_TESTS)
     add_executable(mmsim_tests
         cpp/tests/test_main.cpp
         cpp/tests/test_version.cpp
+        cpp/tests/test_order_book.cpp
+        cpp/tests/test_order_book_random.cpp
+        cpp/tests/test_order_flow.cpp   
         cpp/tests/test_optlib_link.cpp
         cpp/tests/test_venue.cpp
         cpp/tests/test_sim_venue.cpp

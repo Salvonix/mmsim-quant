@@ -259,3 +259,81 @@ TEST_CASE("modify to a crossing price trades at once") {
     CHECK(x.m.fills[0].price == 530);
     CHECK(x.venue.open_order_count() == 0);
 }
+
+
+
+// ---- Simulated traders (external orders) --------------------------------------------
+
+TEST_CASE("an external order shows in the market but sends the client no order events") {
+    Exchange x;
+    REQUIRE(x.venue.submit_external({1, kCall, Side::Sell, 530, 5}));
+    CHECK(x.m.accepted.empty());
+    CHECK(x.m.fills.empty());
+    CHECK(x.m.quotes.back().ask == 530);
+    CHECK(x.m.quotes.back().ask_qty == 5);
+    CHECK(x.venue.open_order_count() == 0);  // client's open orders only
+}
+
+TEST_CASE("the client can trade against simulated traders' orders") {
+    Exchange x;
+    REQUIRE(x.venue.submit_external({1, kCall, Side::Sell, 530, 5}));
+    x.venue.send({1, kCall, Side::Buy, 530, 3});  // same number as the external id: no clash
+
+    REQUIRE(x.m.fills.size() == 1);  // only the client's side
+    CHECK(x.m.fills[0].id == 1);
+    CHECK(x.m.fills[0].side == Side::Buy);
+    CHECK(x.m.fills[0].qty == 3);
+    CHECK(x.m.fills[0].leaves == 0);
+    REQUIRE(x.m.trades.size() == 1);
+    CHECK(x.m.quotes.back().ask_qty == 2);
+}
+
+TEST_CASE("an aggressive simulated trader fills the client's resting quote") {
+    Exchange x;
+    x.venue.send({7, kCall, Side::Buy, 520, 4});
+    const auto r = x.venue.submit_external({100, kCall, Side::Sell, 515, 3, TimeInForce::IOC});
+    REQUIRE(r);
+    REQUIRE(r->executions.size() == 1);
+    CHECK(r->executions[0].price == 520);  // the client's resting price
+
+    REQUIRE(x.m.fills.size() == 1);
+    CHECK(x.m.fills[0].id == 7);
+    CHECK(x.m.fills[0].side == Side::Buy);
+    CHECK(x.m.fills[0].qty == 3);
+    CHECK(x.m.fills[0].leaves == 1);
+    CHECK(x.venue.is_open(7));
+    CHECK(x.m.cancelled.empty());  // the external IOC remainder is not the client's business
+
+    x.venue.cancel(7);
+    CHECK(x.m.cancelled.back().cancelled_qty == 1);
+}
+
+TEST_CASE("trades between simulated traders only show as market data") {
+    Exchange x;
+    REQUIRE(x.venue.submit_external({1, kCall, Side::Sell, 530, 2}));
+    const auto r = x.venue.submit_external({2, kCall, Side::Buy, 530, 2});
+    REQUIRE(r);
+    CHECK(r->executions.size() == 1);
+    CHECK(x.m.fills.empty());
+    REQUIRE(x.m.trades.size() == 1);
+    CHECK(x.m.trades[0].qty == 2);
+}
+
+TEST_CASE("cancel_external removes the order and updates the quote") {
+    Exchange x;
+    REQUIRE(x.venue.submit_external({1, kCall, Side::Buy, 520, 6}));
+    const auto removed = x.venue.cancel_external(1, kCall);
+    REQUIRE(removed);
+    CHECK(*removed == 6);
+    CHECK(x.m.quotes.back().bid_qty == 0);
+    CHECK(x.m.cancelled.empty());
+    CHECK(x.venue.cancel_external(1, kCall).error() == BookError::UnknownOrder);
+}
+
+TEST_CASE("client ids in the external range are rejected, unlisted external symbols throw") {
+    Exchange x;
+    x.venue.send({SimVenue::kExternalIdBit | 5, kCall, Side::Buy, 520, 1});
+    REQUIRE(x.m.rejected.size() == 1);
+    CHECK(x.m.rejected[0].reason == RejectReason::VenueError);
+    CHECK_THROWS_AS((void)x.venue.submit_external({1, "NOT_LISTED", Side::Buy, 520, 1}), std::logic_error);
+}

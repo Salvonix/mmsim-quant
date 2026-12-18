@@ -28,6 +28,7 @@ void SimVenue::send(const NewOrder& o) {
     if (listener_ == nullptr) {
         throw std::logic_error("SimVenue: set_listener() must be called before send()");
     }
+    if ((o.id & kExternalIdBit) != 0) return reject(o.id, RejectReason::VenueError, "order id range is reserved");
     if (used_ids_.contains(o.id)) return reject(o.id, RejectReason::DuplicateId, "order id already used");
     const auto book_it = books_.find(o.symbol);
     if (book_it == books_.end()) return reject(o.id, RejectReason::UnknownSymbol, o.symbol);
@@ -41,19 +42,37 @@ void SimVenue::send(const NewOrder& o) {
     const auto result = book_it->second.add(o.id, o.side, o.price, o.qty, rest);
     // The checks above match the book's own, so add() cannot fail here.
     if (!result) throw std::logic_error("SimVenue: order book refused a validated order");
-    report(o, *result);
+    report(o, *result, true);
 }
 
-void SimVenue::report(const NewOrder& o, const AddResult& result) {
-    const bool subscribed = subscriptions_.contains(o.symbol);
+std::expected<AddResult, BookError> SimVenue::submit_external(const NewOrder& o) {
+    const auto book_it = books_.find(o.symbol);
+    if (book_it == books_.end()) throw std::logic_error("SimVenue: external order for unlisted symbol " + o.symbol);
+
+    NewOrder tagged = o;
+    tagged.id = o.id | kExternalIdBit;
+    auto result = book_it->second.add(tagged.id, o.side, o.price, o.qty, o.tif == TimeInForce::Day);
+    if (result) report(tagged, *result, false);
+    return result;
+}
+
+std::expected<Qty, BookError> SimVenue::cancel_external(ClientOrderId id, const Symbol& symbol) {
+    const auto book_it = books_.find(symbol);
+    if (book_it == books_.end()) throw std::logic_error("SimVenue: external cancel for unlisted symbol " + symbol);
+    auto removed = book_it->second.cancel(id | kExternalIdBit);
+    if (removed) publish_quote(symbol);
+    return removed;
+}
+
+void SimVenue::report(const NewOrder& o, const AddResult& result, bool client_order) {
+    const bool subscribed = listener_ != nullptr && subscriptions_.contains(o.symbol);
     const Timestamp now = clock_.now();
 
     for (const Execution& e : result.executions) {
-        listener_->on_fill({o.id, o.symbol, o.side, e.price, e.qty, e.taker_leaves, now});
+        if (client_order) listener_->on_fill({o.id, o.symbol, o.side, e.price, e.qty, e.taker_leaves, now});
 
-        // The resting side of the trade. Every order in the book came through send(), so it
-        // is the client's; once simulated traders add their own orders, only the client's
-        // get fills.
+        // The resting side of the trade: only the client's orders are in open_, so a
+        // simulated trader's resting order produces no fill event.
         if (const auto maker = open_.find(e.maker); maker != open_.end()) {
             listener_->on_fill({e.maker, o.symbol, opposite(o.side), e.price, e.qty, e.maker_leaves, now});
             maker->second.leaves = e.maker_leaves;
@@ -62,6 +81,10 @@ void SimVenue::report(const NewOrder& o, const AddResult& result) {
         if (subscribed) listener_->on_trade({o.symbol, e.price, e.qty, now});
     }
 
+    if (!client_order) {
+        publish_quote(o.symbol);
+        return;
+    }
     if (result.rested > 0) {
         NewOrder resting = o;
         resting.qty = result.rested;
@@ -114,7 +137,7 @@ void SimVenue::modify(ClientOrderId id, Price new_price, Qty new_qty) {
     listener_->on_modified({id, new_price, new_qty, clock_.now()});
     const auto result = book.add(id, replacement.side, new_price, new_qty, true);
     if (!result) throw std::logic_error("SimVenue: order book refused a validated modify");
-    report(replacement, *result);
+    report(replacement, *result, true);
 }
 
 void SimVenue::subscribe(const Symbol& symbol) {

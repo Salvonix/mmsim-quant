@@ -11,10 +11,15 @@ namespace mmsim {
 
 // The simulated exchange behind the Venue interface: one OrderBook per listed symbol.
 //
-// Every order sent here is matched in its symbol's book with price-time priority.
-// Each trade produces a Fill for both sides, at the resting order's price. What is
-// left rests (Day) or is cancelled (IOC). Subscribers get a QuoteUpdate whenever the
-// top of the book may have changed, and a TradeUpdate for every trade.
+// Two kinds of orders share the books:
+//  - client orders, from the strategy through the Venue interface (send / cancel /
+//    modify). The client gets every event about them: accepted, fills, cancelled...
+//  - external orders, from simulated traders (the order-flow generator) through
+//    submit_external / cancel_external. The client gets no events about them, only
+//    their effect on the market: QuoteUpdate and TradeUpdate.
+//
+// Every order is matched with price-time priority. A trade involving a client order
+// produces a Fill for that order, at the resting order's price.
 class SimVenue final : public Venue {
 public:
     explicit SimVenue(const Clock& clock);
@@ -28,6 +33,19 @@ public:
     void cancel(ClientOrderId id) override;
     void modify(ClientOrderId id, Price new_price, Qty new_qty) override;
     void subscribe(const Symbol& symbol) override;
+
+    // ---- Simulated traders ------------------------------------------------------
+    // External order ids live in their own range: the book sees id | kExternalIdBit,
+    // so they can never clash with client ids. Client ids with this bit are rejected.
+    static constexpr ClientOrderId kExternalIdBit = ClientOrderId{1} << 63;
+
+    // Adds a simulated trader's order. Returns what happened in the book (trades,
+    // quantity rested or left unfilled) so the generator can track its own orders.
+    // The symbol must be listed: anything else is a programming error and throws.
+    std::expected<AddResult, BookError> submit_external(const NewOrder& order);
+
+    // Removes a simulated trader's resting order; returns the quantity removed.
+    std::expected<Qty, BookError> cancel_external(ClientOrderId id, const Symbol& symbol);
 
     // Inspection, for tests and the backtester.
     std::size_t open_order_count() const noexcept { return open_.size(); }
@@ -43,9 +61,10 @@ private:
 
     void reject(ClientOrderId id, RejectReason reason, std::string detail);
 
-    // Turns the book's executions into Fill and TradeUpdate events, updates open orders,
-    // then rests or cancels the remainder of `order` and publishes the new top of book.
-    void report(const NewOrder& order, const AddResult& result);
+    // Turns the book's executions into events and publishes the new top of book.
+    // For a client order it also reports the taker's fills, keeps open orders up to
+    // date and cancels an IOC remainder; for an external one only client makers hear.
+    void report(const NewOrder& order, const AddResult& result, bool client_order);
     void publish_quote(const Symbol& symbol);
 
     const Clock& clock_;

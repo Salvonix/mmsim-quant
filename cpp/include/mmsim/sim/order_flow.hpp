@@ -1,0 +1,74 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <random>
+#include <vector>
+
+#include "mmsim/sim/fair_value.hpp"
+#include "mmsim/sim/sim_venue.hpp"
+#include "mmsim/venue/clock.hpp"
+
+namespace mmsim {
+
+// How the simulated traders of one instrument behave.
+struct OrderFlowConfig {
+    Symbol symbol;
+    double events_per_second = 5.0;  // average rate of new orders and cancels together
+    double cancel_share = 0.3;       // share of events that cancel one of their resting orders
+    double aggressive_share = 0.2;   // share of new orders that cross the spread (IOC)
+    Price passive_min_offset = 1;    // passive orders rest this many ticks from fair value...
+    Price passive_max_offset = 5;    // ...up to this many
+    Price aggressive_reach = 3;      // aggressive orders accept prices this far past fair value
+    Qty min_qty = 1;
+    Qty max_qty = 10;
+    std::uint64_t seed = 1;
+};
+
+struct OrderFlowStats {
+    std::size_t passive = 0;       // resting orders sent
+    std::size_t aggressive = 0;    // IOC orders sent
+    std::size_t cancels = 0;       // resting orders cancelled
+    std::size_t executions = 0;    // trades caused by the generator's own orders
+};
+
+// Simulated traders for one instrument: they send orders to a SimVenue at random times,
+// priced around a FairValueModel.
+//
+// Events arrive as a Poisson process: the gap to the next one is exponentially distributed
+// with mean 1 / events_per_second. Each event is either a cancel of a random resting order
+// of theirs, or a new order: passive (rests a few ticks from fair value on its side) or
+// aggressive (IOC, priced past fair value, so it trades with the best quotes, including the
+// strategy's). Same config and seed: exactly the same events.
+class OrderFlowGenerator {
+public:
+    OrderFlowGenerator(OrderFlowConfig config, SimVenue& venue, FairValueModel& fair_value,
+                       Timestamp start);
+
+    // Time of the next event.
+    Timestamp next_event_time() const noexcept { return next_; }
+
+    // Runs every event up to and including `end`, moving `clock` to each event's time so
+    // that everything the venue reports carries that time. Leaves the clock at `end`.
+    void run_until(ManualClock& clock, Timestamp end);
+
+    const OrderFlowStats& stats() const noexcept { return stats_; }
+    std::size_t resting_orders() const noexcept { return resting_.size(); }
+
+private:
+    void fire(Timestamp t);
+    void send_order(Price fair);
+    void cancel_one();
+    void schedule_after(Timestamp t);
+
+    OrderFlowConfig config_;
+    SimVenue& venue_;
+    FairValueModel& fair_value_;
+    std::mt19937_64 rng_;
+    Timestamp next_;
+    ClientOrderId next_id_ = 1;
+    std::vector<ClientOrderId> resting_;  // their orders that may still rest in the book
+    OrderFlowStats stats_;
+};
+
+}  // namespace mmsim
