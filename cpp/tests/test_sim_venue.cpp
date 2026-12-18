@@ -130,3 +130,132 @@ TEST_CASE("sending without a listener is a programming error") {
     venue.list_symbol(kCall);
     CHECK_THROWS_AS(venue.send({1, kCall, Side::Buy, 520, 5}), std::logic_error);
 }
+
+// ---- Trading through the order book ----------------------------------------------
+
+namespace {
+struct Market final : VenueListener {
+    std::vector<OrderAccepted> accepted;
+    std::vector<OrderRejected> rejected;
+    std::vector<Fill> fills;
+    std::vector<OrderCancelled> cancelled;
+    std::vector<OrderModified> modified;
+    std::vector<QuoteUpdate> quotes;
+    std::vector<TradeUpdate> trades;
+
+    void on_accepted(const OrderAccepted& e) override { accepted.push_back(e); }
+    void on_rejected(const OrderRejected& e) override { rejected.push_back(e); }
+    void on_fill(const Fill& e) override { fills.push_back(e); }
+    void on_cancelled(const OrderCancelled& e) override { cancelled.push_back(e); }
+    void on_modified(const OrderModified& e) override { modified.push_back(e); }
+    void on_quote(const QuoteUpdate& e) override { quotes.push_back(e); }
+    void on_trade(const TradeUpdate& e) override { trades.push_back(e); }
+};
+
+struct Exchange {
+    ManualClock clock{Timestamp{100s}};
+    SimVenue venue{clock};
+    Market m;
+    Exchange() {
+        venue.list_symbol(kCall);
+        venue.set_listener(&m);
+        venue.subscribe(kCall);
+    }
+};
+}  // namespace
+
+TEST_CASE("a crossing order fills both sides at the resting price") {
+    Exchange x;
+    x.venue.send({1, kCall, Side::Sell, 530, 4});
+    x.venue.send({2, kCall, Side::Buy, 535, 4});
+
+    REQUIRE(x.m.fills.size() == 2);
+    const Fill& taker = x.m.fills[0];
+    const Fill& maker = x.m.fills[1];
+    CHECK(taker.id == 2);
+    CHECK(taker.side == Side::Buy);
+    CHECK(taker.price == 530);
+    CHECK(taker.leaves == 0);
+    CHECK(maker.id == 1);
+    CHECK(maker.side == Side::Sell);
+    CHECK(maker.qty == 4);
+    CHECK(maker.leaves == 0);
+    CHECK(x.venue.open_order_count() == 0);
+
+    REQUIRE(x.m.trades.size() == 1);
+    CHECK(x.m.trades[0].price == 530);
+}
+
+TEST_CASE("quotes follow the top of the book") {
+    Exchange x;
+    REQUIRE(x.m.quotes.size() == 1);  // on subscribe: empty book
+    CHECK(x.m.quotes[0].bid_qty == 0);
+    CHECK(x.m.quotes[0].ask_qty == 0);
+
+    x.venue.send({1, kCall, Side::Buy, 520, 3});
+    x.venue.send({2, kCall, Side::Sell, 530, 5});
+    const QuoteUpdate& q = x.m.quotes.back();
+    CHECK(q.bid == 520);
+    CHECK(q.bid_qty == 3);
+    CHECK(q.ask == 530);
+    CHECK(q.ask_qty == 5);
+
+    x.venue.cancel(1);
+    CHECK(x.m.quotes.back().bid_qty == 0);
+}
+
+TEST_CASE("a partial fill leaves the rest open, and cancel reports only that") {
+    Exchange x;
+    x.venue.send({1, kCall, Side::Sell, 530, 2});
+    x.venue.send({2, kCall, Side::Buy, 530, 5});
+    REQUIRE(x.m.fills.size() == 2);
+    CHECK(x.m.fills[0].leaves == 3);
+    CHECK(x.venue.is_open(2));
+    CHECK_FALSE(x.venue.is_open(1));
+
+    x.venue.cancel(2);
+    REQUIRE(x.m.cancelled.size() == 1);
+    CHECK(x.m.cancelled[0].cancelled_qty == 3);
+}
+
+TEST_CASE("an IOC order trades what it can and cancels the rest") {
+    Exchange x;
+    x.venue.send({1, kCall, Side::Sell, 530, 2});
+    x.venue.send({2, kCall, Side::Buy, 530, 5, TimeInForce::IOC});
+    REQUIRE(x.m.fills.size() == 2);
+    REQUIRE(x.m.cancelled.size() == 1);
+    CHECK(x.m.cancelled[0].id == 2);
+    CHECK(x.m.cancelled[0].cancelled_qty == 3);
+    CHECK_FALSE(x.venue.is_open(2));
+    CHECK_FALSE(x.venue.book(kCall)->best_bid().has_value());
+}
+
+TEST_CASE("modify: reducing keeps priority, a new price loses it") {
+    Exchange x;
+    x.venue.send({1, kCall, Side::Buy, 520, 5});
+    x.venue.send({2, kCall, Side::Buy, 520, 5});
+
+    x.venue.modify(1, 520, 2);  // smaller, same price: still first
+    x.venue.send({3, kCall, Side::Sell, 520, 1});
+    REQUIRE(x.m.fills.size() == 2);
+    CHECK(x.m.fills[1].id == 1);
+
+    x.venue.modify(1, 519, 1);  // new price: back of the queue at 519
+    x.venue.modify(1, 520, 1);  // and back to 520: now behind order 2
+    x.venue.send({4, kCall, Side::Sell, 520, 1});
+    CHECK(x.m.fills.back().id == 2);
+}
+
+TEST_CASE("modify to a crossing price trades at once") {
+    Exchange x;
+    x.venue.send({1, kCall, Side::Sell, 530, 2});
+    x.venue.send({2, kCall, Side::Buy, 520, 2});
+    CHECK(x.m.fills.empty());
+
+    x.venue.modify(2, 530, 2);
+    REQUIRE(x.m.modified.size() == 1);
+    REQUIRE(x.m.fills.size() == 2);
+    CHECK(x.m.fills[0].id == 2);
+    CHECK(x.m.fills[0].price == 530);
+    CHECK(x.venue.open_order_count() == 0);
+}

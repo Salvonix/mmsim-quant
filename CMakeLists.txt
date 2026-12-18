@@ -13,6 +13,7 @@ include(FetchContent)
 add_library(mmsim
     cpp/src/version.cpp
     cpp/src/sim/sim_venue.cpp
+    cpp/src/book/order_book.cpp
 )
 add_library(mmsim::mmsim ALIAS mmsim)
 target_include_directories(mmsim PUBLIC
