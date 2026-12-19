@@ -1,0 +1,66 @@
+name: Collect market data
+
+# GitHub cron is UTC. 13:05-21:05 UTC covers 09:30-16:30 New York in both summer (EDT) and
+# winter (EST) time; mmsim.collector.schedule skips the runs outside market hours.
+# Scheduled runs only start from the default branch, and GitHub can start them late.
+on:
+  schedule:
+    - cron: "5 13-21 * * 1-5"
+  workflow_dispatch:          # "Run workflow" button in the Actions tab, for a manual test
+
+permissions:
+  contents: write             # needed to push to the data branch
+
+concurrency:
+  group: collect              # never two runs writing the data branch at once
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -e ".[collector]"
+
+      - name: Decide what to collect
+        id: plan
+        run: python -m mmsim.collector.schedule
+
+      - name: Collect
+        id: collect
+        if: steps.plan.outputs.what != ''
+        continue-on-error: true   # still save whatever was stored, then fail at the end
+        run: python -m mmsim.collector --what "${{ steps.plan.outputs.what }}" --root data --max-days 45
+
+      - name: Save to the data branch
+        if: steps.plan.outputs.what != ''
+        run: |
+          set -euo pipefail
+          if [ ! -d data/clean ]; then echo "nothing stored"; exit 0; fi
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data > /dev/null; then
+            git fetch --depth 1 origin data
+            git worktree add -B data store FETCH_HEAD
+          else
+            # First run: create the data branch with no history shared with main.
+            git worktree add --detach store
+            git -C store checkout --orphan data
+            git -C store rm -rqf .
+          fi
+          mkdir -p store/clean
+          cp -r data/clean/. store/clean/
+          git -C store add clean
+          if git -C store diff --cached --quiet; then echo "no new files"; exit 0; fi
+          git -C store commit -q -m "data: ${{ steps.plan.outputs.what }} $(date -u +%Y-%m-%dT%H:%MZ)"
+          git -C store push origin data
+
+      - name: Fail if the collector failed
+        if: steps.collect.outcome == 'failure'
+        run: exit 1
