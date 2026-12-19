@@ -3,22 +3,38 @@
 #include <chrono>
 #include <cstdint>
 
+#include "mmsim/core/options.hpp" 
 #include "mmsim/sim/order_flow.hpp"
 #include "mmsim/strategy/simple_market_maker.hpp"
 
 namespace mmsim {
 
+// Where the market's fair value comes from.
+enum class FairValueSource : std::uint8_t {
+    RandomWalk,  // the option price itself walks one tick at a time
+    Constant,    // never moves: no price risk, P&L is all edge
+    Optlib,      // SPY follows a random path; optlib prices the option from it (needs MMSIM_WITH_OPTLIB)
+};
+
 struct BacktestConfig {
     Symbol symbol = "SPY261218C00600000";
-    Timestamp start{};
+    // Monday 2026-12-14, 09:30 New York (14:30 UTC): the open, 4 days before the expiry.
+    Timestamp start{std::chrono::sys_days{std::chrono::year{2026} / 12 / 14} + std::chrono::hours{14} +
+                    std::chrono::minutes{30}};
     std::chrono::nanoseconds duration = std::chrono::minutes{390};  // one US session, 6h30
 
-    // The market's fair value: a random walk from start_price, one step every fair_step.
-    // With constant_fair_value, it never moves (no price risk: P&L is all edge).
+    FairValueSource fair_source = FairValueSource::RandomWalk;
+    std::uint64_t fair_seed = 1;                                   // random walk or SPY path
+    std::chrono::nanoseconds fair_step = std::chrono::seconds{1};  // one step of either
+
+    // RandomWalk and Constant: the option's starting price.
     Price start_price = 500;  // $5.00
-    std::chrono::nanoseconds fair_step = std::chrono::seconds{1};
-    std::uint64_t fair_seed = 1;
-    bool constant_fair_value = false;
+
+    // Optlib: SPY starts at spot_start and moves with spot_vol (GBM); the option is priced
+    // with Black-Scholes using `pricing` (rate, dividend yield, implied vol).
+    double spot_start = 600.0;
+    double spot_vol = 0.15;
+    PricingInputs pricing;
 
     OrderFlowConfig flow;    // its symbol is set to `symbol`
     MarketMakerConfig mm;    // its symbol is set to `symbol`
@@ -28,6 +44,8 @@ struct BacktestResult {
     OrderFlowStats flow;
     MarketMakerStats mm;
     Price start_theo = 0;
+    double start_spot = 0.0;        
+    double final_spot = 0.0;         
     Price final_theo = 0;
     Qty final_position = 0;
     std::int64_t cash = 0;

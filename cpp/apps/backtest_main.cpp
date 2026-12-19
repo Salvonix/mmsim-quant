@@ -3,10 +3,13 @@
 //   mmsim_backtest              random-walk fair value, seed 1
 //   mmsim_backtest 7            seed 7 (both the fair value and the simulated traders)
 //   mmsim_backtest 7 constant   fair value never moves: P&L is all spread
+//   mmsim_backtest 7 optlib     SPY moves at random; optlib prices the option from it
+//                               (needs -DMMSIM_WITH_OPTLIB=ON)
 
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <string>
 
 #include "mmsim/backtest/backtest.hpp"
@@ -27,14 +30,33 @@ int main(int argc, char** argv) {
         config.fair_seed = seed;
         config.flow.seed = seed;
     }
-    config.constant_fair_value = (argc > 2 && std::string(argv[2]) == "constant");
+    const std::string mode = argc > 2 ? argv[2] : "random";
+    const char* mode_text = ", random-walk fair value";
+    if (mode == "constant") {
+        config.fair_source = mmsim::FairValueSource::Constant;
+        mode_text = ", constant fair value";
+    } else if (mode == "optlib") {
+        config.fair_source = mmsim::FairValueSource::Optlib;
+        mode_text = ", fair value priced by optlib";
+    } else if (mode != "random") {
+        std::fprintf(stderr, "unknown mode '%s': use random, constant or optlib\n", mode.c_str());
+        return 2;
+    }
 
-    const mmsim::BacktestResult r = mmsim::run_backtest(config);
+    mmsim::BacktestResult r;
+    try {
+        r = mmsim::run_backtest(config);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
 
     std::printf("mmsim backtest: %s, one 6h30 session, seed %llu%s\n", config.symbol.c_str(),
-                static_cast<unsigned long long>(config.fair_seed),
-                config.constant_fair_value ? ", constant fair value" : "");
+                static_cast<unsigned long long>(config.fair_seed), mode_text);
     std::printf("\nmarket\n");
+    if (config.fair_source == mmsim::FairValueSource::Optlib) {
+        std::printf("  SPY                    %.2f -> %.2f $\n", r.start_spot, r.final_spot);
+    }
     std::printf("  fair value             %.2f -> %.2f $\n", r.start_theo / 100.0, r.final_theo / 100.0);
     std::printf("  simulated orders       %zu passive, %zu aggressive, %zu cancels\n", r.flow.passive,
                 r.flow.aggressive, r.flow.cancels);

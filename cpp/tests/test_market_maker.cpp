@@ -138,7 +138,7 @@ TEST_CASE("the position limit stops quoting on the side that would grow it") {
 
 TEST_CASE("a session with a constant fair value earns only spread") {
     BacktestConfig c;
-    c.constant_fair_value = true;
+    c.fair_source = FairValueSource::Constant;
     c.duration = 60min;
     const BacktestResult r = run_backtest(c);
     CHECK(r.mm.fills > 0);
