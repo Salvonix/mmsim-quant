@@ -5,6 +5,7 @@
 //   mmsim_backtest 7 constant   fair value never moves: P&L is all spread
 //   mmsim_backtest 7 optlib     SPY moves at random; optlib prices the option from it
 //                               (needs -DMMSIM_WITH_OPTLIB=ON)
+//   mmsim_backtest 7 optlib hedge   same, and delta-hedge the options with SPY
 
 #include <cstdint>
 #include <cstdio>
@@ -18,7 +19,11 @@ namespace {
 
 void money(const char* label, std::int64_t ticks_times_contracts) {
     // 1 tick ($0.01) x 1 contract (100 shares) = $1
-    std::printf("  %-22s %+10lld $\n", label, static_cast<long long>(ticks_times_contracts));
+    std::printf("  %-26s %+10lld $\n", label, static_cast<long long>(ticks_times_contracts));
+}
+
+void dollars(const char* label, double amount) {
+    std::printf("  %-26s %+10.0f $\n", label, amount);
 }
 
 }  // namespace
@@ -43,6 +48,14 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    if (argc > 3) {
+        if (std::string(argv[3]) != "hedge") {
+            std::fprintf(stderr, "unknown option '%s': only 'hedge' is supported\n", argv[3]);
+            return 2;
+        }
+        config.hedge.enabled = true;
+    }
+
     mmsim::BacktestResult r;
     try {
         r = mmsim::run_backtest(config);
@@ -51,8 +64,9 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::printf("mmsim backtest: %s, one 6h30 session, seed %llu%s\n", config.symbol.c_str(),
-                static_cast<unsigned long long>(config.fair_seed), mode_text);
+    std::printf("mmsim backtest: %s, one 6h30 session, seed %llu%s%s\n", config.symbol.c_str(),
+                static_cast<unsigned long long>(config.fair_seed), mode_text,
+                config.hedge.enabled ? ", delta-hedged" : "");
     std::printf("\nmarket\n");
     if (config.fair_source == mmsim::FairValueSource::Optlib) {
         std::printf("  SPY                    %.2f -> %.2f $\n", r.start_spot, r.final_spot);
@@ -71,5 +85,16 @@ int main(int argc, char** argv) {
     money("spread earned (edge)", r.edge_pnl);
     money("inventory", r.inventory_pnl);
     money("total", r.total_pnl);
+
+    if (config.hedge.enabled) {
+        std::printf("\ndelta hedge (SPY, rebalanced beyond +/- %.0f shares, half spread $%.3f)\n",
+                    config.hedge.band_shares, config.hedge.half_spread);
+        std::printf("  trades / shares        %zu / %.0f\n", r.hedge.trades, r.hedge.shares_traded);
+        std::printf("  final SPY position     %+.0f shares\n", r.final_hedge_shares);
+        dollars("hedge P&L", r.hedge_pnl);
+        dollars("  of which spread paid", -r.hedge.cost);
+        dollars("options inventory + hedge", static_cast<double>(r.inventory_pnl) + r.hedge_pnl);
+        dollars("total, hedged", r.total_pnl_hedged);
+    }
     return 0;
 }

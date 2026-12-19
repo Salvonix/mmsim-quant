@@ -3,8 +3,9 @@
 #include <chrono>
 #include <cstdint>
 
-#include "mmsim/core/options.hpp" 
+#include "mmsim/core/options.hpp"
 #include "mmsim/sim/order_flow.hpp"
+#include "mmsim/strategy/delta_hedger.hpp"
 #include "mmsim/strategy/simple_market_maker.hpp"
 
 namespace mmsim {
@@ -36,6 +37,9 @@ struct BacktestConfig {
     double spot_vol = 0.15;
     PricingInputs pricing;
 
+    // Optlib only: trade SPY to cancel the options' delta (see DeltaHedger).
+    HedgeConfig hedge;
+
     OrderFlowConfig flow;    // its symbol is set to `symbol`
     MarketMakerConfig mm;    // its symbol is set to `symbol`
 };
@@ -44,19 +48,29 @@ struct BacktestResult {
     OrderFlowStats flow;
     MarketMakerStats mm;
     Price start_theo = 0;
-    double start_spot = 0.0;        
-    double final_spot = 0.0;         
+    double start_spot = 0.0;         // Optlib only: SPY at the start and the end
+    double final_spot = 0.0;
     Price final_theo = 0;
     Qty final_position = 0;
     std::int64_t cash = 0;
     std::int64_t total_pnl = 0;      // cash + final position at the final theo
     std::int64_t edge_pnl = 0;       // spread earned on fills
     std::int64_t inventory_pnl = 0;  // total - edge: from holding a position while theo moved
+
+    // Delta hedge, in dollars (zero unless hedge.enabled).
+    HedgeStats hedge;
+    double final_hedge_shares = 0.0;
+    double hedge_pnl = 0.0;         // SPY trades valued at the final spot, half spreads included
+    double total_pnl_hedged = 0.0;  // total_pnl + hedge_pnl
 };
 
 // Runs one session: a SimVenue with one book, simulated traders around the fair value,
 // and the SimpleMarketMaker quoting around the same fair value. The market maker decides
 // after every market event. Same config, same result.
+// With hedge.enabled, a DeltaHedger rebalances SPY after every decision.
+// Throws std::invalid_argument for FairValueSource::Optlib without optlib, when the
+// symbol is not an OCC option symbol, or for hedge.enabled with another fair value source
+// (only optlib gives a delta).
 BacktestResult run_backtest(BacktestConfig config);
 
 }  // namespace mmsim
