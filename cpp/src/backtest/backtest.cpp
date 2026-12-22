@@ -1,5 +1,6 @@
 #include "mmsim/backtest/backtest.hpp"
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 
@@ -13,11 +14,63 @@
 
 namespace mmsim {
 
+namespace {
+
+// One copy of the market's fair value: the model and, with Optlib, the SPY path it reads.
+// Copies built from the same config follow exactly the same path (same seed), which is how
+// the informed traders see the future and the market maker gets its own model without
+// moving the market's model forward or sideways.
+struct Model {
+    std::unique_ptr<SpotPath> spot;        // Optlib only; must outlive `fair`, which refers to it
+    std::unique_ptr<FairValueModel> fair;
+    std::function<double(Timestamp)> spot_at;   // Optlib only: SPY price
+    std::function<double(Timestamp)> delta_at;  // Optlib only: option delta in this model
+};
+
+Model make_model(const BacktestConfig& config, double vol) {
+    Model m;
+    switch (config.fair_source) {
+    case FairValueSource::Constant:
+        m.fair = std::make_unique<ConstantFairValue>(config.start_price);
+        break;
+    case FairValueSource::RandomWalk:
+        m.fair = std::make_unique<RandomWalkFairValue>(config.start_price, config.start, config.fair_step,
+                                                       config.fair_seed);
+        break;
+    case FairValueSource::Optlib: {
+#ifdef MMSIM_WITH_OPTLIB
+        auto contract = parse_occ(config.symbol);
+        if (!contract) throw std::invalid_argument("not an OCC option symbol: " + config.symbol);
+        m.spot = std::make_unique<GbmSpotPath>(config.spot_start, config.start, config.fair_step,
+                                               config.spot_vol, config.fair_seed);
+        PricingInputs inputs = config.pricing;
+        inputs.vol = vol;
+        auto priced = std::make_unique<OptlibFairValue>(*contract, inputs, *m.spot);
+        OptlibFairValue* p = priced.get();
+        m.spot_at = [p](Timestamp t) { return p->spot(t); };
+        m.delta_at = [p](Timestamp t) { return p->greeks(t).delta; };
+        m.fair = std::move(priced);
+        break;
+#else
+        (void)vol;
+        throw std::invalid_argument("FairValueSource::Optlib needs optlib: configure with -DMMSIM_WITH_OPTLIB=ON");
+#endif
+    }
+    }
+    return m;
+}
+
+}  // namespace
+
 BacktestResult run_backtest(BacktestConfig config) {
     config.flow.symbol = config.symbol;
     config.mm.symbol = config.symbol;
     if (config.hedge.enabled && config.fair_source != FairValueSource::Optlib) {
         throw std::invalid_argument("delta hedging needs FairValueSource::Optlib: only optlib gives a delta");
+    }
+    if (config.mm_vol < 0.0) throw std::invalid_argument("mm_vol must not be negative");
+    if (config.mm_vol > 0.0 && config.fair_source != FairValueSource::Optlib) {
+        throw std::invalid_argument("mm_vol needs FairValueSource::Optlib: only optlib prices with a vol");
     }
     const Timestamp end = config.start + config.duration;
 
@@ -25,45 +78,30 @@ BacktestResult run_backtest(BacktestConfig config) {
     SimVenue venue{clock};
     venue.list_symbol(config.symbol);
 
-    std::unique_ptr<SpotPath> spot;  // Optlib only; must outlive `fair`, which refers to it
-    std::unique_ptr<FairValueModel> fair;
-    std::unique_ptr<DeltaHedger> hedger;  // Optlib with hedge.enabled only
-    switch (config.fair_source) {
-    case FairValueSource::Constant:
-        fair = std::make_unique<ConstantFairValue>(config.start_price);
-        break;
-    case FairValueSource::RandomWalk:
-        fair = std::make_unique<RandomWalkFairValue>(config.start_price, config.start, config.fair_step,
-                                                     config.fair_seed);
-        break;
-    case FairValueSource::Optlib: {
-#ifdef MMSIM_WITH_OPTLIB
-        auto contract = parse_occ(config.symbol);
-        if (!contract) throw std::invalid_argument("not an OCC option symbol: " + config.symbol);
-        spot = std::make_unique<GbmSpotPath>(config.spot_start, config.start, config.fair_step,
-                                             config.spot_vol, config.fair_seed);
-        auto priced = std::make_unique<OptlibFairValue>(*contract, config.pricing, *spot);
-        if (config.hedge.enabled) {
-            OptlibFairValue* p = priced.get();
-            hedger = std::make_unique<DeltaHedger>(
-                config.hedge, [p](Timestamp t) { return p->spot(t); },
-                [p](Timestamp t) { return p->greeks(t).delta; });
-        }
-        fair = std::move(priced);
-        break;
-#else
-        throw std::invalid_argument("FairValueSource::Optlib needs optlib: configure with -DMMSIM_WITH_OPTLIB=ON");
-#endif
-    }
+    // The market's fair value: the simulated traders trade around it, and the market
+    // maker's fills and final position are valued with it.
+    Model market = make_model(config, config.pricing.vol);
+    // The market maker's own model, when its vol differs from the market's.
+    Model own;
+    if (config.mm_vol > 0.0) own = make_model(config, config.mm_vol);
+    // What the informed traders see: the same market, asked about the future.
+    Model ahead;
+    if (config.flow.informed_share > 0.0) ahead = make_model(config, config.pricing.vol);
+
+    const Model& mm_model = own.fair ? own : market;
+    std::unique_ptr<DeltaHedger> hedger;  // hedges with the market maker's own delta
+    if (config.hedge.enabled) {
+        hedger = std::make_unique<DeltaHedger>(config.hedge, mm_model.spot_at, mm_model.delta_at);
     }
 
-    SimpleMarketMaker mm{config.mm, venue, *fair};
+    SimpleMarketMaker mm{config.mm, venue, *mm_model.fair, market.fair.get()};
     venue.set_listener(&mm);
-    OrderFlowGenerator flow{config.flow, venue, *fair, config.start};
+    OrderFlowGenerator flow{config.flow, venue, *market.fair, config.start, ahead.fair.get()};
 
     BacktestResult result;
-    result.start_theo = fair->fair_value(config.start);
-    if (spot) result.start_spot = spot->spot(config.start);
+    result.start_theo = market.fair->fair_value(config.start);
+    result.mm_start_theo = mm_model.fair->fair_value(config.start);
+    if (market.spot_at) result.start_spot = market.spot_at(config.start);
     // After every market event: the market maker requotes, then the hedger catches up with
     // any fills (the position may have changed during the event or the requote).
     auto step = [&](Timestamp t) {
@@ -75,8 +113,8 @@ BacktestResult run_backtest(BacktestConfig config) {
 
     result.flow = flow.stats();
     result.mm = mm.stats();
-    result.final_theo = fair->fair_value(end);
-    if (spot) result.final_spot = spot->spot(end);
+    result.final_theo = market.fair->fair_value(end);
+    if (market.spot_at) result.final_spot = market.spot_at(end);
     result.final_position = mm.position();
     result.cash = mm.cash();
     result.total_pnl = mm.pnl(result.final_theo);

@@ -53,6 +53,9 @@ target_link_libraries(mmsim_hedge_sweep PRIVATE mmsim::mmsim)
 add_executable(mmsim_skew_sweep cpp/apps/skew_sweep_main.cpp)
 target_link_libraries(mmsim_skew_sweep PRIVATE mmsim::mmsim)
 
+add_executable(mmsim_informed_sweep cpp/apps/informed_sweep_main.cpp)
+target_link_libraries(mmsim_informed_sweep PRIVATE mmsim::mmsim)
+
 if(MMSIM_BUILD_TESTS)
     enable_testing()
     FetchContent_Declare(
@@ -75,6 +78,7 @@ if(MMSIM_BUILD_TESTS)
         cpp/tests/test_options.cpp
         cpp/tests/test_optlib_fair_value.cpp
         cpp/tests/test_delta_hedger.cpp
+        cpp/tests/test_informed.cpp
     )
     target_link_libraries(mmsim_tests PRIVATE mmsim::mmsim doctest::doctest)
     target_compile_definitions(mmsim_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)

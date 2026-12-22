@@ -50,10 +50,9 @@ public:
     }
 
     double spot(Timestamp t) override {
-        std::normal_distribution<double> z;
         while (last_ + step_ <= t) {
             last_ += step_;
-            value_ *= std::exp(drift_ + sigma_sqrt_dt_ * z(rng_));
+            value_ *= std::exp(drift_ + sigma_sqrt_dt_ * z_(rng_));
         }
         return value_;
     }
@@ -65,6 +64,9 @@ private:
     double sigma_sqrt_dt_ = 0.0;
     double drift_ = 0.0;
     std::mt19937_64 rng_;
+    // A member, not a local in spot(): normal distributions may keep a spare draw between
+    // calls, so a new one per call would make the path depend on how often it is asked.
+    std::normal_distribution<double> z_;
 };
 
 }  // namespace mmsim

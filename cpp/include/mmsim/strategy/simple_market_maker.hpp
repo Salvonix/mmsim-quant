@@ -54,7 +54,10 @@ struct MarketMakerStats {
 // session loop calls after each market event.
 class SimpleMarketMaker final : public VenueListener {
 public:
-    SimpleMarketMaker(MarketMakerConfig config, Venue& venue, FairValueModel& theo);
+    // `theo`: what the strategy believes and quotes around. `mark`: what edge is measured
+    // against (the market's fair value in a simulation); nullptr = theo.
+    SimpleMarketMaker(MarketMakerConfig config, Venue& venue, FairValueModel& theo,
+                      FairValueModel* mark = nullptr);
 
     // Look at theo now and place, move or pull quotes.
     void decide(Timestamp now);
@@ -88,6 +91,7 @@ private:
     MarketMakerConfig config_;
     Venue& venue_;
     FairValueModel& theo_;
+    FairValueModel& mark_;
     ClientOrderId next_id_ = 1;
     Quote bid_;
     Quote ask_;

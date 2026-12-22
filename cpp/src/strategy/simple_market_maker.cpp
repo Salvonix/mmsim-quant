@@ -8,10 +8,12 @@
 
 namespace mmsim {
 
-SimpleMarketMaker::SimpleMarketMaker(MarketMakerConfig config, Venue& venue, FairValueModel& theo)
-    : config_(std::move(config)), venue_(venue), theo_(theo) {
+SimpleMarketMaker::SimpleMarketMaker(MarketMakerConfig config, Venue& venue, FairValueModel& theo,
+                                     FairValueModel* mark)
+    : config_(std::move(config)), venue_(venue), theo_(theo), mark_(mark != nullptr ? *mark : theo) {
     if (config_.half_spread < 0) throw std::invalid_argument("half_spread must not be negative");
     if (config_.quote_qty <= 0) throw std::invalid_argument("quote_qty must be positive");
+    if (config_.max_position < 0) throw std::invalid_argument("max_position must not be negative");
     if (config_.skew_per_contract < 0.0) throw std::invalid_argument("skew_per_contract must not be negative");
 }
 
@@ -83,9 +85,9 @@ void SimpleMarketMaker::on_fill(const Fill& e) {
     position_ += sign * e.qty;
     cash_ -= sign * e.price * e.qty;
 
-    // Edge: bought below theo or sold above it is good, measured at the time of the fill.
-    const Price theo = theo_.fair_value(e.ts);
-    edge_ += sign * (theo - e.price) * e.qty;
+    // Edge: bought below fair value or sold above it is good, measured at the time of the fill.
+    const Price fair = mark_.fair_value(e.ts);
+    edge_ += sign * (fair - e.price) * e.qty;
 
     ++stats_.fills;
     stats_.volume += e.qty;

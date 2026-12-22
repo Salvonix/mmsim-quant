@@ -97,7 +97,7 @@ TEST_CASE("hedging needs a delta: only with the optlib fair value") {
 #ifdef MMSIM_WITH_OPTLIB
 TEST_CASE("a hedged session: the hedge offsets most of the inventory P&L") {
     double unhedged = 0.0, residual = 0.0;
-    for (std::uint64_t seed = 1; seed <= 6; ++seed) {
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
         BacktestConfig c;
         c.fair_source = FairValueSource::Optlib;
         c.fair_seed = seed;

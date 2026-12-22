@@ -75,6 +75,14 @@ TEST_CASE("GBM spot path: deterministic, positive, and the right size of moves")
         CHECK(a1 != 600.0);
         CHECK(a.spot(t0 + 1min) == a1);
     }
+
+    SUBCASE("the price at a time does not depend on which times were asked before") {
+        GbmSpotPath often{600.0, t0, 1s, 0.15, 3};
+        GbmSpotPath rarely{600.0, t0, 1s, 0.15, 3};
+        for (int k = 1; k <= 3600; k += 7) (void)often.spot(t0 + std::chrono::seconds{k});
+        CHECK(often.spot(t0 + 1h) == rarely.spot(t0 + 1h));
+    }
+    
     SUBCASE("a 15% vol moves about 15%/sqrt(252) over one session") {
         // Standard deviation of the session's log return over many seeds: ~0.00945.
         std::vector<double> r;
@@ -94,6 +102,7 @@ TEST_CASE("GBM spot path: deterministic, positive, and the right size of moves")
         CHECK(std::abs(mean) < 0.002);
     }
 }
+
 
 #ifndef MMSIM_WITH_OPTLIB
 TEST_CASE("an optlib backtest without optlib says how to enable it") {

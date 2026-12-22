@@ -36,6 +36,11 @@ struct BacktestConfig {
     double spot_start = 600.0;
     double spot_vol = 0.15;
     PricingInputs pricing;
+    // Optlib only: the vol the market maker prices with. 0 = the market's own (pricing.vol),
+    // a perfect model. Anything else gives the market maker a wrong theo: it quotes around
+    // its own price, hedges with its own delta, and its edge is measured against the
+    // market's fair value, so the mistake shows up in the P&L.
+    double mm_vol = 0.0;
 
     // Optlib only: trade SPY to cancel the options' delta (see DeltaHedger).
     HedgeConfig hedge;
@@ -47,7 +52,8 @@ struct BacktestConfig {
 struct BacktestResult {
     OrderFlowStats flow;
     MarketMakerStats mm;
-    Price start_theo = 0;
+    Price start_theo = 0;            // market's fair value at the start
+    Price mm_start_theo = 0;         // the market maker's theo at the start (differs with mm_vol)
     double start_spot = 0.0;         // Optlib only: SPY at the start and the end
     double final_spot = 0.0;
     Price final_theo = 0;

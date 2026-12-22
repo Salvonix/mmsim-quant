@@ -5,8 +5,14 @@
 //   mmsim_backtest 7 constant   fair value never moves: P&L is all spread
 //   mmsim_backtest 7 optlib     SPY moves at random; optlib prices the option from it
 //                               (needs -DMMSIM_WITH_OPTLIB=ON)
-//   mmsim_backtest 7 optlib hedge       same, and delta-hedge the options with SPY
-//   mmsim_backtest 7 optlib hedge 500   same, rebalancing only beyond +/- 500 shares
+//
+// Options, after the mode, in any order:
+//   hedge [band]     delta-hedge the options with SPY, rebalancing beyond +/- band shares (default 100)
+//   skew X           lean the quotes X ticks per contract held against the position
+//   mmvol X          the market maker prices with vol X (e.g. 0.14) instead of the market's 0.15
+//   informed X       share X (0 to 1) of the aggressive traders know the fair value 10 s ahead
+//
+//   mmsim_backtest 7 optlib hedge 500 skew 0.1 mmvol 0.14 informed 0.3
 
 #include <cstdint>
 #include <cstdio>
@@ -25,6 +31,13 @@ void money(const char* label, std::int64_t ticks_times_contracts) {
 
 void dollars(const char* label, double amount) {
     std::printf("  %-26s %+10.0f $\n", label, amount);
+}
+
+// Reads a whole argument as a number: "0.1" works, "0.1x" or "abc" do not.
+bool to_number(const char* text, double& out) {
+    char* rest = nullptr;
+    out = std::strtod(text, &rest);
+    return rest != text && *rest == '\0';
 }
 
 }  // namespace
@@ -49,21 +62,33 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    if (argc > 3) {
-        if (std::string(argv[3]) != "hedge") {
-            std::fprintf(stderr, "unknown option '%s': only 'hedge' is supported\n", argv[3]);
-            return 2;
-        }
-        config.hedge.enabled = true;
-
-        if (argc > 4) {
-            char* rest = nullptr;
-            const double band = std::strtod(argv[4], &rest);
-            if (rest == argv[4] || *rest != '\0' || band < 0.0) {
-                std::fprintf(stderr, "band must be a number of shares >= 0, got '%s'\n", argv[4]);
+    for (int i = 3; i < argc; ++i) {
+        const std::string opt = argv[i];
+        double value = 0.0;
+        const bool has_value = i + 1 < argc && to_number(argv[i + 1], value);
+        if (opt == "hedge") {
+            config.hedge.enabled = true;
+            if (has_value) {  // the band is optional
+                if (value < 0.0) {
+                    std::fprintf(stderr, "hedge band must be >= 0 shares\n");
+                    return 2;
+                }
+                config.hedge.band_shares = value;
+                ++i;
+            }
+        } else if (opt == "skew" || opt == "mmvol" || opt == "informed") {
+            if (!has_value || value < 0.0) {
+                std::fprintf(stderr, "%s needs a number >= 0 after it\n", opt.c_str());
                 return 2;
             }
-            config.hedge.band_shares = band;
+            if (opt == "skew") config.mm.skew_per_contract = value;
+            if (opt == "mmvol") config.mm_vol = value;
+            if (opt == "informed") config.flow.informed_share = value;
+            ++i;
+        } else {
+            std::fprintf(stderr, "unknown option '%s': use hedge [band], skew X, mmvol X, informed X\n",
+                         opt.c_str());
+            return 2;
         }
     }
 
@@ -78,13 +103,22 @@ int main(int argc, char** argv) {
     std::printf("mmsim backtest: %s, one 6h30 session, seed %llu%s%s\n", config.symbol.c_str(),
                 static_cast<unsigned long long>(config.fair_seed), mode_text,
                 config.hedge.enabled ? ", delta-hedged" : "");
+    if (config.mm.skew_per_contract > 0.0 || config.mm_vol > 0.0 || config.flow.informed_share > 0.0) {
+        const double mm_vol = config.mm_vol > 0.0 ? config.mm_vol : config.pricing.vol;
+        std::printf("  skew %.2f ticks/contract, market vol %.1f%%, market maker vol %.1f%%, informed %.0f%%\n",
+                    config.mm.skew_per_contract, config.pricing.vol * 100.0, mm_vol * 100.0,
+                    config.flow.informed_share * 100.0);
+    }
     std::printf("\nmarket\n");
     if (config.fair_source == mmsim::FairValueSource::Optlib) {
         std::printf("  SPY                    %.2f -> %.2f $\n", r.start_spot, r.final_spot);
     }
     std::printf("  fair value             %.2f -> %.2f $\n", r.start_theo / 100.0, r.final_theo / 100.0);
-    std::printf("  simulated orders       %zu passive, %zu aggressive, %zu cancels\n", r.flow.passive,
-                r.flow.aggressive, r.flow.cancels);
+    if (r.mm_start_theo != r.start_theo) {
+        std::printf("  market maker's theo    %.2f at the start\n", r.mm_start_theo / 100.0);
+    }
+    std::printf("  simulated orders       %zu passive, %zu aggressive (%zu informed), %zu cancels\n",
+                r.flow.passive, r.flow.aggressive, r.flow.informed, r.flow.cancels);
     std::printf("\nmarket maker (quotes theo +/- %lld ticks, %lld per side, limit %lld)\n",
                 static_cast<long long>(config.mm.half_spread), static_cast<long long>(config.mm.quote_qty),
                 static_cast<long long>(config.mm.max_position));

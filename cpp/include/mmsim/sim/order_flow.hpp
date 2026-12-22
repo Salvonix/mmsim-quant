@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <chrono>
 #include <cstdint>
 #include <random>
 #include <vector>
@@ -23,10 +24,16 @@ struct OrderFlowConfig {
     Price aggressive_reach = 3;      // aggressive orders accept prices this far past fair value
     Qty min_qty = 1;
     Qty max_qty = 10;
+    // Informed traders: this share of the aggressive orders comes from traders who know the
+    // fair value `informed_horizon` ahead. They buy when it is going up and sell when it is
+    // going down, at any price up to that future value. 0 = everyone is uninformed.
+    double informed_share = 0.0;
+    std::chrono::nanoseconds informed_horizon = std::chrono::seconds{10};
     std::uint64_t seed = 1;
 };
 
 struct OrderFlowStats {
+    std::size_t informed = 0;      // aggressive orders sent by informed traders
     std::size_t passive = 0;       // resting orders sent
     std::size_t aggressive = 0;    // IOC orders sent
     std::size_t cancels = 0;       // resting orders cancelled
@@ -44,7 +51,7 @@ struct OrderFlowStats {
 class OrderFlowGenerator {
 public:
     OrderFlowGenerator(OrderFlowConfig config, SimVenue& venue, FairValueModel& fair_value,
-                       Timestamp start);
+                       Timestamp start, FairValueModel* lookahead = nullptr);
 
     // Time of the next event.
     Timestamp next_event_time() const noexcept { return next_; }
@@ -60,13 +67,15 @@ public:
 
 private:
     void fire(Timestamp t);
-    void send_order(Price fair);
+    void send_order(Timestamp t, Price fair);
+    bool send_informed(Timestamp t, Price fair);
     void cancel_one();
     void schedule_after(Timestamp t);
 
     OrderFlowConfig config_;
     SimVenue& venue_;
     FairValueModel& fair_value_;
+    FairValueModel* lookahead_;
     std::mt19937_64 rng_;
     Timestamp next_;
     ClientOrderId next_id_ = 1;
