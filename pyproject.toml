@@ -17,6 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 collector = ["yfinance"]
 dev = ["pytest"]
+notebooks = ["matplotlib", "jupyterlab"]
 # Add once optlib is tagged:
 # optlib = ["optlib @ git+https://github.com/Salvonix/optlib-quant.git@v0.1.0"]
 

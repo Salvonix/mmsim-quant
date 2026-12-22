@@ -2,7 +2,7 @@
 
 A C++23 options market-making simulator. A limit order book matches orders from simulated traders; a market maker quotes a SPY option around a fair value priced by [optlib](https://github.com/Salvonix/optlib-quant) (my options pricing library), delta-hedges with SPY, leans against its inventory, estimates the market's implied volatility from quotes, and a backtester explains where every dollar of P&L came from. A Python layer collects real SPY bars and option chains from Yahoo Finance and replays them without look-ahead.
 
-> Status: the simulator, strategy and analysis tools work end to end (phases 0 to 3, most of 4). Next: notebooks with charts, replaying recorded SPY data in the C++ simulator, and a replay UI.
+> Status: the simulator, strategy and analysis tools work end to end, from C++ and from Python (phases 0 to 4). Next: replaying recorded SPY data in the C++ simulator, and a replay UI.
 
 ## What it shows
 
@@ -14,6 +14,28 @@ Each result below comes from a program in this repository; the commands are furt
 - **One vol point is fatal; estimating it fixes it.** A market maker that prices at 14% vol when the market uses 15% quotes 26 ticks too low (the option's vega), gets filled on one side until it hits its limit, and trades 28 times all day instead of about 17,000. Estimating the market's vol from other traders' quotes (with optlib's implied-vol solver) brings it back to 15% and recovers about 91–93% of the profit of a market maker that knew the vol.
 - **The P&L adds up.** Every session splits into spread earned, delta, gamma, theta, tick rounding, hedge moves and hedge cost, and the lines sum exactly to the total.
 
+The charts below come from [`notebooks/mmsim_tour.ipynb`](notebooks/mmsim_tour.ipynb).
+
+**One trading day**, hedged, with a market maker that starts at the wrong vol and estimates the right one: almost all the profit is spread; the options' and the hedge's price moves cancel out.
+
+![One trading day](docs/figures/one_day.png)
+
+**The first 20 minutes** of that day: the theo starts 26 ticks low, the market maker sells to its limit at once and stays stuck there for about 7 minutes, until its vol estimate is close enough to trade both sides again.
+
+![The first 20 minutes](docs/figures/first_minutes.png)
+
+**Finding the market's vol** from other traders' quotes, from four wrong starting points:
+
+![Vol estimate converging to 15%](docs/figures/vol_convergence.png)
+
+**Hedging is a trade-off** between the spread paid on SPY and the risk left (20 sessions per band):
+
+![Hedge band: cost against risk](docs/figures/hedge_band.png)
+
+**Adverse selection**: informed traders leave the spread earned unchanged, but the price then moves against the fills:
+
+![Informed traders and markouts](docs/figures/informed.png)
+
 ## What is built
 
 | Phase | Status | Contents |
@@ -22,7 +44,7 @@ Each result below comes from a program in this repository; the commands are furt
 | 1. Order book | Done | Price-time priority, add / cancel / reduce / modify / match, IOC, randomized differential tests against a reference book, latency benchmarks |
 | 2. Simulator | Done | Simulated venue behind a `Venue` interface (a real broker can replace it), Poisson order flow, fair value models, a fixed-spread market maker, full-session backtest |
 | 3. Strategy | Done | Fair value from optlib (Black-Scholes on a simulated SPY path), delta hedging, inventory skew, informed traders, a market maker vol different from the market's, vol estimation from quotes |
-| 4. Analysis | Mostly done | P&L attribution with markouts, sweep programs comparing settings over many sessions. To do: notebooks with charts, Python bindings |
+| 4. Analysis | Done | P&L attribution with markouts, an event log (CSV or pandas), sweep programs, pybind11 bindings (`mmsim.sim`), a notebook with charts |
 | 5. Replay UI | To do | React app replaying a backtest's event log |
 
 ## Architecture
@@ -67,6 +89,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `MMSIM_BUILD_TESTS` | OFF | Builds `mmsim_tests` (fetches doctest) |
 | `MMSIM_WITH_OPTLIB` | OFF | Fetches [optlib](https://github.com/Salvonix/optlib-quant) v0.1.1: option pricing, Greeks, hedging, vol estimation |
 | `MMSIM_BUILD_BENCHMARKS` | OFF | Builds `mmsim_bench` (fetches Google Benchmark) |
+| `MMSIM_BUILD_PYTHON` | OFF | Builds the Python module `mmsim._core` into `python/mmsim/` (fetches pybind11) |
 
 With Visual Studio the programs are in `build/Release/`; with a single-config generator (Linux, macOS), drop `-C Release` and `--config Release`, pass `-DCMAKE_BUILD_TYPE=Release`, and find them in `build/`. The first configure needs network access to fetch doctest, optlib and Google Benchmark.
 
@@ -160,6 +183,31 @@ Example, `mmsim_vol_sweep 20` (market at 15%, hedged; extract):
 
 Fast estimation (weight 0.02) corrects quickly but makes the theo jumpy; slow estimation (0.0002) is steady but late. 0.001 is the default.
 
+### Python: run sessions and get pandas tables
+
+Build the module first (with the virtual environment active, so CMake uses the same Python):
+
+```
+cmake -S . -B build -DMMSIM_WITH_OPTLIB=ON -DMMSIM_BUILD_PYTHON=ON
+cmake --build build --config Release
+```
+
+This writes `python/mmsim/_core.*` (a `.pyd` on Windows, `.so` elsewhere). Then:
+
+```python
+from mmsim import sim
+
+r = sim.run(1, "optlib", hedge=500, mmvol=0.14, learnvol=True)   # same options as mmsim_backtest
+r.summary()       # headline numbers
+r.attribution     # where the P&L came from (pandas Series)
+r.samples         # the state every 5 seconds (DataFrame indexed by minute)
+r.fills           # every fill, with its edge in dollars
+
+sim.run_many(range(1, 21), "optlib", hedge=500)   # one summary row per seed
+```
+
+A full session takes about 0.1 s. `notebooks/mmsim_tour.ipynb` runs every study above and saves the charts to `docs/figures/` (`pip install -e ".[notebooks]"`, then `jupyter lab`; about a minute to run).
+
 ### `mmsim_bench`: latency benchmarks
 
 ```
@@ -217,8 +265,8 @@ Book size barely changes the cost: price levels are found in a `std::map` (50 le
 ## Testing
 
 - **C++:** about 105 doctest cases. They include a randomized differential test that runs 20 seeds × 5,000 operations against a simple reference book, P&L identities checked to one part in a billion, and statistical checks over many simulated sessions. Also run under AddressSanitizer and UBSan.
-- **Python:** about 50 pytest cases. They never touch the network; they run on small Yahoo-shaped frames and, once added, real samples in `tests/fixtures/`.
-- **CI:** GitHub Actions builds and tests on Linux (GCC) and Windows (MSVC), plus the Python suite.
+- **Python:** about 60 pytest cases, including the bindings (`tests/test_sim.py`). They never touch the network; they run on small Yahoo-shaped frames and, once added, real samples in `tests/fixtures/`.
+- **CI:** GitHub Actions builds with optlib and the Python module, and runs the C++ and Python tests on Linux (GCC) and Windows (MSVC).
 
 Random numbers come from the standard library, whose distributions are not identical between compilers, so the same seed gives slightly different paths on MSVC and GCC; tests check sizes and relationships, not exact values.
 
@@ -228,6 +276,7 @@ Random numbers come from the standard library, whose distributions are not ident
 - One option, one market maker, no exchange fees, no latency between the market maker and the venue.
 - The simulated traders are simple: random passive and aggressive orders, plus informed traders who know the fair value a fixed time ahead.
 - Recorded Yahoo data is collected and replayable in Python but not yet fed into the C++ simulator.
+- The charts come from simulated sessions: they show how the strategies behave in this model, not on real markets.
 
 ## Layout
 
@@ -243,10 +292,14 @@ cpp/src/              implementations
 cpp/apps/             mmsim_backtest and the four sweep programs
 cpp/bench/            Google Benchmark latency benchmarks
 cpp/tests/            C++ unit tests (run through ctest)
+bindings/             pybind11 module mmsim._core
 python/mmsim/
+  sim.py              run sessions from Python, results as pandas tables
   collector/          Yahoo Finance collector and its schedule (python -m mmsim.collector)
   data/               schema, loader, replay source, fixture tool
 tests/                pytest suite and small offline fixtures
+notebooks/            mmsim_tour.ipynb: the studies, with charts (outputs committed)
+docs/figures/         charts saved by the notebook, shown in this README
 .github/workflows/    CI and the scheduled collector
 data/                 collected data (raw and clean); kept out of main
 ```
