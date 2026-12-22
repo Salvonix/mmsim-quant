@@ -47,6 +47,9 @@ endif()
 add_executable(mmsim_backtest cpp/apps/backtest_main.cpp)
 target_link_libraries(mmsim_backtest PRIVATE mmsim::mmsim)
 
+add_executable(mmsim_hedge_sweep cpp/apps/hedge_sweep_main.cpp)
+target_link_libraries(mmsim_hedge_sweep PRIVATE mmsim::mmsim)
+
 if(MMSIM_BUILD_TESTS)
     enable_testing()
     FetchContent_Declare(

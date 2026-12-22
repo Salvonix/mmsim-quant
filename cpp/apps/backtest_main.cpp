@@ -5,7 +5,8 @@
 //   mmsim_backtest 7 constant   fair value never moves: P&L is all spread
 //   mmsim_backtest 7 optlib     SPY moves at random; optlib prices the option from it
 //                               (needs -DMMSIM_WITH_OPTLIB=ON)
-//   mmsim_backtest 7 optlib hedge   same, and delta-hedge the options with SPY
+//   mmsim_backtest 7 optlib hedge       same, and delta-hedge the options with SPY
+//   mmsim_backtest 7 optlib hedge 500   same, rebalancing only beyond +/- 500 shares
 
 #include <cstdint>
 #include <cstdio>
@@ -54,6 +55,16 @@ int main(int argc, char** argv) {
             return 2;
         }
         config.hedge.enabled = true;
+
+        if (argc > 4) {
+            char* rest = nullptr;
+            const double band = std::strtod(argv[4], &rest);
+            if (rest == argv[4] || *rest != '\0' || band < 0.0) {
+                std::fprintf(stderr, "band must be a number of shares >= 0, got '%s'\n", argv[4]);
+                return 2;
+            }
+            config.hedge.band_shares = band;
+        }
     }
 
     mmsim::BacktestResult r;

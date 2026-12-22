@@ -5,7 +5,7 @@ name: Collect market data
 # Scheduled runs only start from the default branch, and GitHub can start them late.
 on:
   schedule:
-    - cron: "5 13-21 * * 1-5"
+    - cron: "7,37 13-21 * * 1-5"
   workflow_dispatch:          # "Run workflow" button in the Actions tab, for a manual test
 
 permissions:

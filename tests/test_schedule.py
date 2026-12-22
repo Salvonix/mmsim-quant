@@ -13,7 +13,8 @@ def ny(text):
     (ny("2026-12-14 09:30"), ["chain"]),                # the open
     (ny("2026-12-14 12:05"), ["chain"]),
     (ny("2026-12-14 16:05"), ["bars", "chain"]),        # after the close: also the day's bars
-    (ny("2026-12-14 16:31"), []),
+    (ny("2026-12-14 16:31"), ["bars", "chain"]),        # late run after the close: still collects
+    (ny("2026-12-14 17:01"), []),
     (ny("2026-12-19 12:05"), []),                       # Saturday
     (ny("2026-12-20 12:05"), []),                       # Sunday
 ])

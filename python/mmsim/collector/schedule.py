@@ -22,7 +22,7 @@ import pandas as pd
 
 NY = "America/New_York"
 OPEN = (9, 30)
-LAST_RUN = (16, 30)      # leave room for a run that GitHub starts a little late
+LAST_RUN = (17, 0)
 BARS_FROM = (16, 0)
 
 
