@@ -97,6 +97,7 @@ void SimpleMarketMaker::on_fill(const Fill& e) {
         q->leaves = e.leaves;
         if (e.leaves == 0) *q = Quote{};
     }
+    if (own_fill_) own_fill_(e);
 }
 
 void SimpleMarketMaker::on_cancelled(const OrderCancelled& e) {

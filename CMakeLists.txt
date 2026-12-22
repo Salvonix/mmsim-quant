@@ -83,6 +83,7 @@ if(MMSIM_BUILD_TESTS)
         cpp/tests/test_delta_hedger.cpp
         cpp/tests/test_informed.cpp
         cpp/tests/test_vol_estimator.cpp
+        cpp/tests/test_attribution.cpp
     )
     target_link_libraries(mmsim_tests PRIVATE mmsim::mmsim doctest::doctest)
     target_compile_definitions(mmsim_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)

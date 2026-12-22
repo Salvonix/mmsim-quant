@@ -78,6 +78,10 @@ public:
     using MarketQuoteFn = std::function<void(Timestamp, Price bid, Price ask)>;
     void on_market_quote(MarketQuoteFn fn) { market_quote_ = std::move(fn); }
 
+    // Called after each of our own fills has been booked (for analysis, e.g. markouts).
+    using FillFn = std::function<void(const Fill&)>;
+    void on_own_fill(FillFn fn) { own_fill_ = std::move(fn); }
+
     Qty position() const noexcept { return position_; }
     std::int64_t cash() const noexcept { return cash_; }
     std::int64_t edge() const noexcept { return edge_; }
@@ -102,6 +106,7 @@ private:
     FairValueModel& theo_;
     FairValueModel& mark_;
     MarketQuoteFn market_quote_;
+    FillFn own_fill_;
     ClientOrderId next_id_ = 1;
     Quote bid_;
     Quote ask_;

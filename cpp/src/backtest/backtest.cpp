@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <vector>
 
 #include "mmsim/sim/sim_venue.hpp"
 #include "mmsim/sim/spot_path.hpp"
@@ -29,6 +30,7 @@ struct Model {
     std::function<double()> vol;                // Optlib only: the vol it prices with...
     std::function<void(double)> set_vol;        // ...which can be changed
     std::function<std::optional<double>(double, Timestamp)> implied;  // Optlib only: implied vol of a price
+    std::function<MarketSnapshot(Timestamp)> snapshot;                // Optlib only: prices and Greeks
 };
 
 Model make_model(const BacktestConfig& config, double vol) {
@@ -56,6 +58,10 @@ Model make_model(const BacktestConfig& config, double vol) {
         m.vol = [p] { return p->vol(); };
         m.set_vol = [p](double v) { p->set_vol(v); };
         m.implied = [p](double price, Timestamp t) { return p->implied_vol(price, t); };
+        m.snapshot = [p](Timestamp t) {
+            const optlib::Greeks g = p->greeks(t);
+            return MarketSnapshot{t, p->spot(t), p->theo(t), p->fair_value(t), g.delta, g.gamma, g.theta};
+        };
         m.fair = std::move(priced);
         break;
 #else
@@ -122,6 +128,28 @@ BacktestResult run_backtest(BacktestConfig config) {
     }
     OrderFlowGenerator flow{config.flow, venue, *market.fair, config.start, ahead.fair.get()};
 
+    // P&L attribution (Optlib): each interval between events is credited to the positions
+    // held during it, before the trades made at its end.
+    std::optional<PnlAttributor> attributor;
+    Qty options_held = 0;
+    double shares_held = 0.0;
+    if (market.snapshot) attributor.emplace(market.snapshot(config.start));
+
+    // Markout: every fill with the market's fair value at that moment, to compare later
+    // with the fair value `markout_horizon` after it.
+    struct FillMark {
+        Timestamp t;
+        Qty signed_qty;  // + bought, - sold
+        Price fair;
+    };
+    std::vector<FillMark> fills;
+    if (attributor) {
+        mm.on_own_fill([&fills, &market](const Fill& f) {
+            const Qty sign = f.side == Side::Buy ? 1 : -1;
+            fills.push_back({f.ts, sign * f.qty, market.fair->fair_value(f.ts)});
+        });
+    }
+
     BacktestResult result;
     result.start_theo = market.fair->fair_value(config.start);
     result.mm_start_theo = mm_model.fair->fair_value(config.start);
@@ -130,11 +158,15 @@ BacktestResult run_backtest(BacktestConfig config) {
     // After every market event: the market maker requotes, then the hedger catches up with
     // any fills (the position may have changed during the event or the requote).
     auto step = [&](Timestamp t) {
+        if (attributor) attributor->advance(market.snapshot(t), options_held, shares_held);
         mm.decide(t);
         if (hedger) hedger->rebalance(t, mm.position());
+        options_held = mm.position();
+        shares_held = hedger ? hedger->shares() : 0.0;
     };
     step(config.start);
     flow.run_until(clock, end, step);
+    if (attributor) attributor->advance(market.snapshot(end), options_held, shares_held);  // last event -> end
 
     result.flow = flow.stats();
     result.mm = mm.stats();
@@ -153,6 +185,19 @@ BacktestResult run_backtest(BacktestConfig config) {
         result.final_hedge_shares = hedger->shares();
         result.hedge_pnl = hedger->pnl(result.final_spot);
         result.total_pnl_hedged += result.hedge_pnl;
+    }
+    if (attributor) {
+        PnlAttribution& a = attributor->result();
+        a.edge = static_cast<double>(result.edge_pnl);
+        a.hedge_cost = result.hedge.cost;
+        // Markout with a fresh copy of the market (same path), asked about fill time + horizon.
+        // Fills come in time order, so the copy only moves forward.
+        Model later = make_model(config, config.pricing.vol);
+        for (const FillMark& f : fills) {
+            const Price after = later.fair->fair_value(f.t + config.markout_horizon);
+            a.markout += static_cast<double>(f.signed_qty) * static_cast<double>(after - f.fair);
+        }
+        result.attribution = a;
     }
     return result;
 }

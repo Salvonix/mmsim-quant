@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "mmsim/backtest/attribution.hpp"
 #include "mmsim/core/options.hpp"
 #include "mmsim/sim/order_flow.hpp"
 #include "mmsim/strategy/delta_hedger.hpp"
@@ -51,6 +52,9 @@ struct BacktestConfig {
     // Optlib only: trade SPY to cancel the options' delta (see DeltaHedger).
     HedgeConfig hedge;
 
+    // Optlib only: how long after each fill the markout (adverse selection) is measured.
+    std::chrono::nanoseconds markout_horizon = std::chrono::seconds{10};
+
     OrderFlowConfig flow;    // its symbol is set to `symbol`
     MarketMakerConfig mm;    // its symbol is set to `symbol`
 };
@@ -77,6 +81,9 @@ struct BacktestResult {
     double final_hedge_shares = 0.0;
     double hedge_pnl = 0.0;         // SPY trades valued at the final spot, half spreads included
     double total_pnl_hedged = 0.0;  // total_pnl + hedge_pnl
+
+    // Optlib only: where total_pnl_hedged came from (see PnlAttribution).
+    PnlAttribution attribution;
 };
 
 // Runs one session: a SimVenue with one book, simulated traders around the fair value,

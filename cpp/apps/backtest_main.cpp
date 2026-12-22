@@ -16,6 +16,7 @@
 //   mmsim_backtest 7 optlib hedge 500 skew 0.1 mmvol 0.14 informed 0.3
 //   mmsim_backtest 7 optlib hedge 500 mmvol 0.14 learnvol
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -150,6 +151,26 @@ int main(int argc, char** argv) {
         dollars("  of which spread paid", -r.hedge.cost);
         dollars("options inventory + hedge", static_cast<double>(r.inventory_pnl) + r.hedge_pnl);
         dollars("total, hedged", r.total_pnl_hedged);
+    }
+
+    if (r.attribution.available) {
+        const mmsim::PnlAttribution& a = r.attribution;
+        std::printf("\nwhere the P&L came from (against the market's fair value)\n");
+        dollars("spread earned (edge)", a.edge);
+        dollars("options: delta", a.delta);
+        dollars("options: gamma", a.gamma);
+        dollars("options: theta", a.theta);
+        dollars("options: other", a.other);
+        dollars("options: tick rounding", a.ticks);
+        dollars("hedge: SPY moves", a.hedge_move);
+        dollars("hedge: spread paid", -a.hedge_cost);
+        dollars("total", a.total());
+        std::printf("  ----\n");
+        dollars("direction left (delta+hedge)", a.delta + a.hedge_move);
+        dollars("vol P&L (gamma+theta)", a.gamma + a.theta);
+        std::printf("  %-26s %+10.0f $   (fair value move %.0f s after our fills; part of delta)\n",
+                    "markout", a.markout,
+                    std::chrono::duration<double>(config.markout_horizon).count());
     }
     return 0;
 }
