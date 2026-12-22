@@ -4,10 +4,12 @@ project(mmsim VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(MMSIM_BUILD_TESTS "Build the C++ unit tests" OFF)
 option(MMSIM_WITH_OPTLIB "Link optlib for pricing and Greeks" OFF)
 option(MMSIM_BUILD_BENCHMARKS "Build the benchmarks (fetches Google Benchmark)" OFF)
+option(MMSIM_BUILD_PYTHON "Build the Python module mmsim._core (fetches pybind11)" OFF)
 
 include(FetchContent)
 
@@ -60,6 +62,23 @@ target_link_libraries(mmsim_informed_sweep PRIVATE mmsim::mmsim)
 
 add_executable(mmsim_vol_sweep cpp/apps/vol_sweep_main.cpp)
 target_link_libraries(mmsim_vol_sweep PRIVATE mmsim::mmsim)
+
+if(MMSIM_BUILD_PYTHON)
+    set(PYBIND11_FINDPYTHON ON)
+    FetchContent_Declare(
+        pybind11
+        GIT_REPOSITORY https://github.com/pybind/pybind11.git
+        GIT_TAG v2.13.6
+    )
+    FetchContent_MakeAvailable(pybind11)
+    pybind11_add_module(_core bindings/module.cpp)
+    target_link_libraries(_core PRIVATE mmsim::mmsim)
+    # Straight into the Python package, without a Release/ or Debug/ subfolder, so
+    # `import mmsim._core` works with the editable install (pip install -e .).
+    set_target_properties(_core PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_SOURCE_DIR}/python/mmsim>"
+        RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_SOURCE_DIR}/python/mmsim>")
+endif()
 
 if(MMSIM_BUILD_BENCHMARKS)
     set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)

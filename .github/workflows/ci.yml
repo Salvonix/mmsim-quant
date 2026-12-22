@@ -15,12 +15,20 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+      # Python for the mmsim._core extension and its tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python packages
+        run: pip install -e ".[dev]"
       - name: Configure
-        run: cmake -S . -B build -DMMSIM_BUILD_TESTS=ON -DMMSIM_WITH_OPTLIB=ON -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DMMSIM_BUILD_TESTS=ON -DMMSIM_WITH_OPTLIB=ON -DMMSIM_BUILD_PYTHON=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Test the Python bindings
+        run: pytest -q tests/test_sim.py
 
   python:
     name: Python

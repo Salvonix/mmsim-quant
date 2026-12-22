@@ -31,3 +31,7 @@ Thumbs.db
 
 # Event logs written by mmsim_backtest ... csv runs/NAME
 runs/
+
+# The compiled Python module (built by CMake with -DMMSIM_BUILD_PYTHON=ON)
+python/mmsim/_core*.pyd
+python/mmsim/_core*.so
