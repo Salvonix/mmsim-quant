@@ -5,6 +5,8 @@
 #error "optlib_fair_value.hpp needs optlib: configure with -DMMSIM_WITH_OPTLIB=ON"
 #endif
 
+#include <optional>
+
 #include <optlib/types.hpp>
 
 #include "mmsim/core/options.hpp"
@@ -38,6 +40,15 @@ public:
     double spot(Timestamp t);
     double years_to_expiry(Timestamp t);
     const OptionContract& contract() const { return contract_; }
+
+    // The vol this model prices with. set_vol takes effect at the next price asked for.
+    double vol() const noexcept { return inputs_.vol; }
+    void set_vol(double vol);
+
+    // The vol at which this option would be worth `price` dollars at time t (optlib's
+    // implied_vol), or nullopt when no vol gives that price (e.g. below intrinsic value)
+    // or the option has expired.
+    std::optional<double> implied_vol(double price, Timestamp t);
 
 private:
     void update(Timestamp t);

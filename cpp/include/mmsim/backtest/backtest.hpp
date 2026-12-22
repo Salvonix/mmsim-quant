@@ -1,12 +1,14 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 
 #include "mmsim/core/options.hpp"
 #include "mmsim/sim/order_flow.hpp"
 #include "mmsim/strategy/delta_hedger.hpp"
 #include "mmsim/strategy/simple_market_maker.hpp"
+#include "mmsim/strategy/vol_estimator.hpp"
 
 namespace mmsim {
 
@@ -42,6 +44,10 @@ struct BacktestConfig {
     // market's fair value, so the mistake shows up in the P&L.
     double mm_vol = 0.0;
 
+    // Optlib only: the market maker estimates the market's vol from other traders' quotes
+    // (see VolEstimator) and reprices with it, starting from mm_vol (or the market's vol).
+    VolEstimatorConfig vol_estimator;
+
     // Optlib only: trade SPY to cancel the options' delta (see DeltaHedger).
     HedgeConfig hedge;
 
@@ -54,6 +60,9 @@ struct BacktestResult {
     MarketMakerStats mm;
     Price start_theo = 0;            // market's fair value at the start
     Price mm_start_theo = 0;         // the market maker's theo at the start (differs with mm_vol)
+    double mm_start_vol = 0.0;       // Optlib only: the vol the market maker priced with at the start
+    double mm_final_vol = 0.0;       // ... and at the end (differs when it estimates vol)
+    std::size_t vol_readings = 0;    // implied-vol readings the estimator used
     double start_spot = 0.0;         // Optlib only: SPY at the start and the end
     double final_spot = 0.0;
     Price final_theo = 0;

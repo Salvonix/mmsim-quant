@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <utility>
 
 #include "mmsim/sim/fair_value.hpp"
 #include "mmsim/venue/venue.hpp"
@@ -68,6 +70,13 @@ public:
     void on_fill(const Fill& e) override;
     void on_cancelled(const OrderCancelled& e) override;
     void on_modified(const OrderModified& e) override;
+    void on_quote(const QuoteUpdate& e) override;
+
+    // Called with other traders' best bid and ask whenever the top of the book changes and
+    // neither side is one of our own quotes (then the mid says nothing about our theo's
+    // accuracy: it is partly our own price). Needs a subscription to the symbol's quotes.
+    using MarketQuoteFn = std::function<void(Timestamp, Price bid, Price ask)>;
+    void on_market_quote(MarketQuoteFn fn) { market_quote_ = std::move(fn); }
 
     Qty position() const noexcept { return position_; }
     std::int64_t cash() const noexcept { return cash_; }
@@ -92,6 +101,7 @@ private:
     Venue& venue_;
     FairValueModel& theo_;
     FairValueModel& mark_;
+    MarketQuoteFn market_quote_;
     ClientOrderId next_id_ = 1;
     Quote bid_;
     Quote ask_;

@@ -110,6 +110,16 @@ void SimpleMarketMaker::on_modified(const OrderModified& e) {
     }
 }
 
+void SimpleMarketMaker::on_quote(const QuoteUpdate& e) {
+    if (!market_quote_ || e.symbol != config_.symbol) return;
+    if (e.bid_qty <= 0 || e.ask_qty <= 0) return;  // one side empty: no mid
+    // Our own quote at the top of either side: the mid is partly our own price. (Another
+    // trader at the same price is possible too; skipping that reading costs little.)
+    if (bid_.id && e.bid == bid_.price) return;
+    if (ask_.id && e.ask == ask_.price) return;
+    market_quote_(e.ts, e.bid, e.ask);
+}
+
 std::optional<Price> SimpleMarketMaker::bid_price() const {
     return bid_.id ? std::optional<Price>{bid_.price} : std::nullopt;
 }

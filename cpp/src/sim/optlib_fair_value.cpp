@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #include <optlib/black_scholes.hpp>
+#include <optlib/implied_vol.hpp>
 
 namespace mmsim {
 
@@ -16,6 +18,7 @@ OptlibFairValue::OptlibFairValue(OptionContract contract, PricingInputs inputs, 
 
 void OptlibFairValue::update(Timestamp t) {
     if (priced_ && t <= last_) return;  // same time: cached; earlier time: keep the current value
+    if (t < last_) t = last_;           // repricing after set_vol: time still never goes back
     priced_ = true;
     last_ = t;
     spot_value_ = spot_.spot(t);
@@ -61,6 +64,25 @@ double OptlibFairValue::spot(Timestamp t) {
 double OptlibFairValue::years_to_expiry(Timestamp t) {
     update(t);
     return years_;
+}
+
+void OptlibFairValue::set_vol(double vol) {
+    if (!(vol > 0.0)) throw std::invalid_argument("vol must be positive");
+    if (vol == inputs_.vol) return;
+    inputs_.vol = vol;
+    priced_ = false;  // reprice at the next request, even for the same time
+}
+
+std::optional<double> OptlibFairValue::implied_vol(double price, Timestamp t) {
+    update(t);
+    if (years_ <= 0.0 || !(price > 0.0)) return std::nullopt;
+    const bool call = contract_.right == OptionRight::Call;
+    const optlib::OptionSpec spec{call ? optlib::OptionType::Call : optlib::OptionType::Put,
+                                  optlib::ExerciseStyle::European, contract_.strike, years_};
+    const optlib::IVResult r =
+        optlib::implied_vol(price, spec, spot_value_, inputs_.rate, inputs_.dividend_yield, 1e-8);
+    if (r.status != optlib::IVStatus::Ok) return std::nullopt;
+    return r.sigma;
 }
 
 }  // namespace mmsim

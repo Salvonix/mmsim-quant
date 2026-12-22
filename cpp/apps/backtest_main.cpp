@@ -11,8 +11,10 @@
 //   skew X           lean the quotes X ticks per contract held against the position
 //   mmvol X          the market maker prices with vol X (e.g. 0.14) instead of the market's 0.15
 //   informed X       share X (0 to 1) of the aggressive traders know the fair value 10 s ahead
+//   learnvol         the market maker estimates the market's vol from other traders' quotes
 //
 //   mmsim_backtest 7 optlib hedge 500 skew 0.1 mmvol 0.14 informed 0.3
+//   mmsim_backtest 7 optlib hedge 500 mmvol 0.14 learnvol
 
 #include <cstdint>
 #include <cstdio>
@@ -66,7 +68,9 @@ int main(int argc, char** argv) {
         const std::string opt = argv[i];
         double value = 0.0;
         const bool has_value = i + 1 < argc && to_number(argv[i + 1], value);
-        if (opt == "hedge") {
+        if (opt == "learnvol") {
+            config.vol_estimator.enabled = true;
+        } else if (opt == "hedge") {
             config.hedge.enabled = true;
             if (has_value) {  // the band is optional
                 if (value < 0.0) {
@@ -86,7 +90,7 @@ int main(int argc, char** argv) {
             if (opt == "informed") config.flow.informed_share = value;
             ++i;
         } else {
-            std::fprintf(stderr, "unknown option '%s': use hedge [band], skew X, mmvol X, informed X\n",
+            std::fprintf(stderr, "unknown option '%s': use hedge [band], skew X, mmvol X, informed X, learnvol\n",
                          opt.c_str());
             return 2;
         }
@@ -103,11 +107,13 @@ int main(int argc, char** argv) {
     std::printf("mmsim backtest: %s, one 6h30 session, seed %llu%s%s\n", config.symbol.c_str(),
                 static_cast<unsigned long long>(config.fair_seed), mode_text,
                 config.hedge.enabled ? ", delta-hedged" : "");
-    if (config.mm.skew_per_contract > 0.0 || config.mm_vol > 0.0 || config.flow.informed_share > 0.0) {
+    if (config.mm.skew_per_contract > 0.0 || config.mm_vol > 0.0 || config.flow.informed_share > 0.0 ||
+        config.vol_estimator.enabled) {
         const double mm_vol = config.mm_vol > 0.0 ? config.mm_vol : config.pricing.vol;
         std::printf("  skew %.2f ticks/contract, market vol %.1f%%, market maker vol %.1f%%, informed %.0f%%\n",
                     config.mm.skew_per_contract, config.pricing.vol * 100.0, mm_vol * 100.0,
                     config.flow.informed_share * 100.0);
+        if (config.vol_estimator.enabled) std::printf("  the market maker estimates vol from other traders' quotes\n");
     }
     std::printf("\nmarket\n");
     if (config.fair_source == mmsim::FairValueSource::Optlib) {
@@ -116,6 +122,10 @@ int main(int argc, char** argv) {
     std::printf("  fair value             %.2f -> %.2f $\n", r.start_theo / 100.0, r.final_theo / 100.0);
     if (r.mm_start_theo != r.start_theo) {
         std::printf("  market maker's theo    %.2f at the start\n", r.mm_start_theo / 100.0);
+    }
+    if (config.vol_estimator.enabled) {
+        std::printf("  market maker's vol     %.2f%% -> %.2f%% (%zu readings; market %.1f%%)\n", r.mm_start_vol * 100.0,
+                    r.mm_final_vol * 100.0, r.vol_readings, config.pricing.vol * 100.0);
     }
     std::printf("  simulated orders       %zu passive, %zu aggressive (%zu informed), %zu cancels\n",
                 r.flow.passive, r.flow.aggressive, r.flow.informed, r.flow.cancels);
