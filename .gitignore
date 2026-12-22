@@ -28,3 +28,6 @@ data/clean/
 # OS
 .DS_Store
 Thumbs.db
+
+# Event logs written by mmsim_backtest ... csv runs/NAME
+runs/

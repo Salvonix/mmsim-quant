@@ -100,6 +100,7 @@ The seed drives both the fair value path and the simulated traders: the same see
 | `informed X` | Share X (0 to 1) of the aggressive traders know the fair value 10 s ahead | `random`, `optlib` |
 | `mmvol X` | The market maker prices with vol X (the market uses 0.15) | `optlib` |
 | `learnvol` | The market maker estimates the market's vol from other traders' quotes | `optlib` |
+| `csv NAME [secs]` | Write the event log: `NAME_samples.csv` every *secs* seconds (default 5) and `NAME_fills.csv` | any mode |
 
 Examples:
 

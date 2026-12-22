@@ -3,8 +3,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "mmsim/backtest/attribution.hpp"
+#include "mmsim/backtest/recorder.hpp"
 #include "mmsim/core/options.hpp"
 #include "mmsim/sim/order_flow.hpp"
 #include "mmsim/strategy/delta_hedger.hpp"
@@ -55,6 +57,10 @@ struct BacktestConfig {
     // Optlib only: how long after each fill the markout (adverse selection) is measured.
     std::chrono::nanoseconds markout_horizon = std::chrono::seconds{10};
 
+    // Event log: a SessionSample every record_every of simulated time, plus every fill.
+    // 0 = off (the default: a session then keeps only its totals).
+    std::chrono::nanoseconds record_every{0};
+
     OrderFlowConfig flow;    // its symbol is set to `symbol`
     MarketMakerConfig mm;    // its symbol is set to `symbol`
 };
@@ -84,6 +90,11 @@ struct BacktestResult {
 
     // Optlib only: where total_pnl_hedged came from (see PnlAttribution).
     PnlAttribution attribution;
+
+    // The event log, when record_every > 0: samples in time order (the first at the start,
+    // the last at the end) and the market maker's fills.
+    std::vector<SessionSample> samples;
+    std::vector<FillRecord> fill_log;
 };
 
 // Runs one session: a SimVenue with one book, simulated traders around the fair value,

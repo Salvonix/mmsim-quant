@@ -19,6 +19,7 @@ add_library(mmsim
     cpp/src/strategy/delta_hedger.cpp
     cpp/src/strategy/simple_market_maker.cpp
     cpp/src/backtest/backtest.cpp
+    cpp/src/backtest/recorder.cpp
     cpp/src/core/options.cpp
     cpp/src/sim/optlib_fair_value.cpp
 )
@@ -100,6 +101,7 @@ if(MMSIM_BUILD_TESTS)
         cpp/tests/test_informed.cpp
         cpp/tests/test_vol_estimator.cpp
         cpp/tests/test_attribution.cpp
+        cpp/tests/test_recorder.cpp
     )
     target_link_libraries(mmsim_tests PRIVATE mmsim::mmsim doctest::doctest)
     target_compile_definitions(mmsim_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)

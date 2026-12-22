@@ -12,15 +12,19 @@
 //   mmvol X          the market maker prices with vol X (e.g. 0.14) instead of the market's 0.15
 //   informed X       share X (0 to 1) of the aggressive traders know the fair value 10 s ahead
 //   learnvol         the market maker estimates the market's vol from other traders' quotes
+//   csv NAME [secs]  write the event log: NAME_samples.csv (the state every secs seconds,
+//                    default 5) and NAME_fills.csv (every fill of the market maker)
 //
 //   mmsim_backtest 7 optlib hedge 500 skew 0.1 mmvol 0.14 informed 0.3
 //   mmsim_backtest 7 optlib hedge 500 mmvol 0.14 learnvol
+//   mmsim_backtest 7 optlib hedge 500 csv runs/day7
 
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <string>
 
 #include "mmsim/backtest/backtest.hpp"
@@ -65,12 +69,29 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    std::string csv_name;  // empty: no event log
     for (int i = 3; i < argc; ++i) {
         const std::string opt = argv[i];
         double value = 0.0;
         const bool has_value = i + 1 < argc && to_number(argv[i + 1], value);
         if (opt == "learnvol") {
             config.vol_estimator.enabled = true;
+        } else if (opt == "csv") {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "csv needs a file name after it\n");
+                return 2;
+            }
+            csv_name = argv[++i];
+            double secs = 5.0;
+            if (i + 1 < argc && to_number(argv[i + 1], secs)) {
+                if (secs <= 0.0) {
+                    std::fprintf(stderr, "csv interval must be > 0 seconds\n");
+                    return 2;
+                }
+                ++i;
+            }
+            config.record_every = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::duration<double>(secs));
         } else if (opt == "hedge") {
             config.hedge.enabled = true;
             if (has_value) {  // the band is optional
@@ -91,7 +112,8 @@ int main(int argc, char** argv) {
             if (opt == "informed") config.flow.informed_share = value;
             ++i;
         } else {
-            std::fprintf(stderr, "unknown option '%s': use hedge [band], skew X, mmvol X, informed X, learnvol\n",
+            std::fprintf(stderr,
+                         "unknown option '%s': use hedge [band], skew X, mmvol X, informed X, learnvol, csv NAME [secs]\n",
                          opt.c_str());
             return 2;
         }
@@ -103,6 +125,21 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
+    }
+
+    if (!csv_name.empty()) {
+        const std::string samples_path = csv_name + "_samples.csv";
+        const std::string fills_path = csv_name + "_fills.csv";
+        std::ofstream samples(samples_path);
+        std::ofstream fills(fills_path);
+        if (!samples || !fills) {
+            std::fprintf(stderr, "error: cannot write %s (does the folder exist?)\n", samples_path.c_str());
+            return 1;
+        }
+        mmsim::write_samples_csv(samples, r.samples, config.start);
+        mmsim::write_fills_csv(fills, r.fill_log, config.start);
+        std::printf("event log: %s (%zu rows), %s (%zu rows)\n\n", samples_path.c_str(), r.samples.size(),
+                    fills_path.c_str(), r.fill_log.size());
     }
 
     std::printf("mmsim backtest: %s, one 6h30 session, seed %llu%s%s\n", config.symbol.c_str(),

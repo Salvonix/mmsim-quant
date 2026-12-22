@@ -85,6 +85,7 @@ BacktestResult run_backtest(BacktestConfig config) {
     if (config.mm_vol > 0.0 && config.fair_source != FairValueSource::Optlib) {
         throw std::invalid_argument("mm_vol needs FairValueSource::Optlib: only optlib prices with a vol");
     }
+    if (config.record_every < std::chrono::nanoseconds{0}) throw std::invalid_argument("record_every must not be negative");
     if (config.vol_estimator.enabled && config.fair_source != FairValueSource::Optlib) {
         throw std::invalid_argument("vol estimation needs FairValueSource::Optlib: only optlib gives implied vols");
     }
@@ -143,14 +144,50 @@ BacktestResult run_backtest(BacktestConfig config) {
         Price fair;
     };
     std::vector<FillMark> fills;
-    if (attributor) {
-        mm.on_own_fill([&fills, &market](const Fill& f) {
+    const bool recording = config.record_every > std::chrono::nanoseconds{0};
+    BacktestResult result;
+    if (attributor || recording) {
+        mm.on_own_fill([&](const Fill& f) {
+            const Price fair = market.fair->fair_value(f.ts);
             const Qty sign = f.side == Side::Buy ? 1 : -1;
-            fills.push_back({f.ts, sign * f.qty, market.fair->fair_value(f.ts)});
+            if (attributor) fills.push_back({f.ts, sign * f.qty, fair});
+            if (recording) result.fill_log.push_back({f.ts, f.side, f.price, f.qty, fair, mm.position()});
         });
     }
 
-    BacktestResult result;
+    // Event log: one sample of the whole state, taken after the market maker and the hedger
+    // have reacted. Totals are what everything would be worth at this moment.
+    auto sample = [&](Timestamp t) {
+        SessionSample s;
+        s.t = t;
+        s.fair = market.fair->fair_value(t);
+        s.mm_theo = mm_model.fair->fair_value(t);
+        if (market.spot_at) s.spot = market.spot_at(t);
+        if (mm_model.vol) s.mm_vol = mm_model.vol();
+        s.bid = mm.bid_price();
+        s.ask = mm.ask_price();
+        s.position = mm.position();
+        s.fills = mm.stats().fills;
+        s.edge = static_cast<double>(mm.edge());
+        s.pnl = static_cast<double>(mm.pnl(s.fair));
+        if (hedger) {
+            s.hedge_shares = hedger->shares();
+            s.pnl += hedger->pnl(s.spot);
+            s.hedge_cost = hedger->stats().cost;
+        }
+        if (attributor) {
+            const PnlAttribution& a = attributor->result();
+            s.delta = a.delta;
+            s.gamma = a.gamma;
+            s.theta = a.theta;
+            s.other = a.other;
+            s.ticks = a.ticks;
+            s.hedge_move = a.hedge_move;
+        }
+        result.samples.push_back(s);
+    };
+    Timestamp next_sample = config.start;
+
     result.start_theo = market.fair->fair_value(config.start);
     result.mm_start_theo = mm_model.fair->fair_value(config.start);
     if (mm_model.vol) result.mm_start_vol = mm_model.vol();
@@ -163,10 +200,15 @@ BacktestResult run_backtest(BacktestConfig config) {
         if (hedger) hedger->rebalance(t, mm.position());
         options_held = mm.position();
         shares_held = hedger ? hedger->shares() : 0.0;
+        if (recording && t >= next_sample) {
+            sample(t);
+            while (next_sample <= t) next_sample += config.record_every;
+        }
     };
     step(config.start);
     flow.run_until(clock, end, step);
     if (attributor) attributor->advance(market.snapshot(end), options_held, shares_held);  // last event -> end
+    if (recording && (result.samples.empty() || result.samples.back().t != end)) sample(end);
 
     result.flow = flow.stats();
     result.mm = mm.stats();
