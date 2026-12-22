@@ -14,6 +14,7 @@ struct MarketMakerConfig {
     Price half_spread = 2;    // quote this many ticks below (bid) and above (ask) the theoretical value
     Qty quote_qty = 5;        // size of each quote
     Qty max_position = 50;    // stop buying at +max, stop selling at -max
+    double skew_per_contract = 0.0;
 };
 
 struct MarketMakerStats {
@@ -24,6 +25,13 @@ struct MarketMakerStats {
     std::size_t fills = 0;
     Qty volume = 0;            // contracts traded, both sides
     Qty max_abs_position = 0;  // largest position held, long or short
+    std::size_t decisions = 0;          // calls to decide()
+    std::int64_t abs_position_sum = 0;  // |position| added up at each decision
+
+    // Average |position| over the decisions: how much inventory the strategy usually holds.
+    double mean_abs_position() const noexcept {
+        return decisions == 0 ? 0.0 : static_cast<double>(abs_position_sum) / static_cast<double>(decisions);
+    }
 };
 
 // The first strategy: keep one bid and one ask around a theoretical value.
@@ -64,6 +72,7 @@ public:
     std::int64_t pnl(Price theo) const noexcept { return cash_ + position_ * theo; }
     std::optional<Price> bid_price() const;
     std::optional<Price> ask_price() const;
+    Price quote_centre(Price theo) const;
     const MarketMakerStats& stats() const noexcept { return stats_; }
 
 private:

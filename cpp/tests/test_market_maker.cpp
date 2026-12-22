@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <stdexcept>
 
 #include "mmsim/backtest/backtest.hpp"
 #include "mmsim/sim/sim_venue.hpp"
@@ -167,4 +168,73 @@ TEST_CASE("the same config gives the same session") {
     CHECK(a.total_pnl == b.total_pnl);
     CHECK(a.mm.fills == b.mm.fills);
     CHECK(a.final_position == b.final_position);
+}
+
+// --- Inventory skew
+
+TEST_CASE("with skew, a long position moves both quotes down") {
+    MarketMakerConfig c;
+    c.skew_per_contract = 0.1;
+    Desk d{c};
+    d.mm.decide(kT0);
+    CHECK(d.mm.bid_price() == 498);  // flat: centred on theo as before
+    for (ClientOrderId i = 1; i <= 4; ++i) {
+        d.hit(Side::Sell, 1, 5, 900 + i);  // a trader sells 5 into our bid, four times
+        d.mm.decide(kT0 + std::chrono::seconds{i});
+    }
+    CHECK(d.mm.position() == 20);
+    // Long 20 x 0.1 = 2 ticks: centre 498, so bid 496 and ask 500.
+    CHECK(d.mm.quote_centre(500) == 498);
+    CHECK(d.mm.bid_price() == 496);
+    CHECK(d.mm.ask_price() == 500);
+}
+
+TEST_CASE("with skew, a short position moves both quotes up") {
+    MarketMakerConfig c;
+    c.skew_per_contract = 0.25;
+    Desk d{c};
+    d.mm.decide(kT0);
+    for (ClientOrderId i = 1; i <= 2; ++i) {
+        d.hit(Side::Buy, 10'000, 5, 900 + i);  // a trader buys 5 from our ask, twice
+        d.mm.decide(kT0 + std::chrono::seconds{i});
+    }
+    CHECK(d.mm.position() == -10);
+    // Short 10 x 0.25 = 2.5 ticks, rounded away from zero: 3. Centre 503.
+    CHECK(d.mm.quote_centre(500) == 503);
+    CHECK(d.mm.bid_price() == 501);
+    CHECK(d.mm.ask_price() == 505);
+}
+
+TEST_CASE("negative skew is rejected") {
+    MarketMakerConfig c;
+    c.skew_per_contract = -0.1;
+    c.symbol = kOpt;
+    ManualClock clock{kT0};
+    SimVenue venue{clock};
+    SettableValue theo;
+    CHECK_THROWS_AS(SimpleMarketMaker(c, venue, theo), std::invalid_argument);
+}
+
+TEST_CASE("mean |position| is averaged over decisions") {
+    Desk d;
+    d.mm.decide(kT0);                    // |position| 0
+    d.hit(Side::Sell, 1, 5, 901);
+    d.mm.decide(kT0 + 1s);               // |position| 5
+    CHECK(d.mm.stats().decisions == 2);
+    CHECK(d.mm.stats().mean_abs_position() == doctest::Approx(2.5));
+}
+
+TEST_CASE("skew makes the market maker hold less inventory over a session") {
+    double plain = 0.0, skewed = 0.0;
+    for (std::uint64_t seed = 1; seed <= 4; ++seed) {
+        BacktestConfig c;
+        c.fair_seed = seed;
+        c.flow.seed = seed;
+        c.duration = 60min;
+        plain += run_backtest(c).mm.mean_abs_position();
+        c.mm.skew_per_contract = 0.1;
+        skewed += run_backtest(c).mm.mean_abs_position();
+    }
+    MESSAGE("mean |position| without skew " << plain / 4 << ", with skew " << skewed / 4);
+    CHECK(skewed < 0.7 * plain);
 }

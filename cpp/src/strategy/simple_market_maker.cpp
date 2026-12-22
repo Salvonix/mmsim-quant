@@ -1,6 +1,7 @@
 #include "mmsim/strategy/simple_market_maker.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <stdexcept>
 #include <utility>
@@ -11,13 +12,21 @@ SimpleMarketMaker::SimpleMarketMaker(MarketMakerConfig config, Venue& venue, Fai
     : config_(std::move(config)), venue_(venue), theo_(theo) {
     if (config_.half_spread < 0) throw std::invalid_argument("half_spread must not be negative");
     if (config_.quote_qty <= 0) throw std::invalid_argument("quote_qty must be positive");
-    if (config_.max_position < 0) throw std::invalid_argument("max_position must not be negative");
+    if (config_.skew_per_contract < 0.0) throw std::invalid_argument("skew_per_contract must not be negative");
+}
+
+Price SimpleMarketMaker::quote_centre(Price theo) const {
+    const double shift = config_.skew_per_contract * static_cast<double>(position_);
+    return theo - static_cast<Price>(std::llround(shift));
 }
 
 void SimpleMarketMaker::decide(Timestamp now) {
-    const Price theo = theo_.fair_value(now);
-    const Price bid_target = theo - config_.half_spread;
-    const Price ask_target = theo + config_.half_spread;
+    ++stats_.decisions;
+    stats_.abs_position_sum += std::abs(position_);
+
+    const Price centre = quote_centre(theo_.fair_value(now));
+    const Price bid_target = centre - config_.half_spread;
+    const Price ask_target = centre + config_.half_spread;
     const bool want_bid = position_ < config_.max_position;
     const bool want_ask = position_ > -config_.max_position;
 
