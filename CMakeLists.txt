@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(MMSIM_BUILD_TESTS "Build the C++ unit tests" OFF)
 option(MMSIM_WITH_OPTLIB "Link optlib for pricing and Greeks" OFF)
+option(MMSIM_BUILD_BENCHMARKS "Build the benchmarks (fetches Google Benchmark)" OFF)
 
 include(FetchContent)
 
@@ -58,6 +59,21 @@ target_link_libraries(mmsim_informed_sweep PRIVATE mmsim::mmsim)
 
 add_executable(mmsim_vol_sweep cpp/apps/vol_sweep_main.cpp)
 target_link_libraries(mmsim_vol_sweep PRIVATE mmsim::mmsim)
+
+if(MMSIM_BUILD_BENCHMARKS)
+    set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_GTEST_TESTS OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        benchmark
+        GIT_REPOSITORY https://github.com/google/benchmark.git
+        GIT_TAG v1.9.1
+    )
+    FetchContent_MakeAvailable(benchmark)
+    add_executable(mmsim_bench cpp/bench/bench_order_book.cpp cpp/bench/bench_backtest.cpp)
+    target_link_libraries(mmsim_bench PRIVATE mmsim::mmsim benchmark::benchmark_main)
+endif()
 
 if(MMSIM_BUILD_TESTS)
     enable_testing()
