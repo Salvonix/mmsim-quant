@@ -35,3 +35,4 @@ runs/
 # The compiled Python module (built by CMake with -DMMSIM_BUILD_PYTHON=ON)
 python/mmsim/_core*.pyd
 python/mmsim/_core*.so
+python/mmsim/_core*.pdb
