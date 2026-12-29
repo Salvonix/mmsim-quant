@@ -6,7 +6,7 @@ from mmsim.data.loader import load_bars, load_chain
 
 
 def test_cli_stores_raw_and_clean(tmp_path, monkeypatch, raw_bars, raw_chain, capsys):
-    monkeypatch.setattr(fetch, "fetch_bars", lambda symbol, interval: raw_bars)
+    monkeypatch.setattr(fetch, "fetch_bars", lambda symbol, interval, period: raw_bars)
     monkeypatch.setattr(fetch, "fetch_chain", lambda symbol, max_days, now: raw_chain)
     assert cli.main(["--root", str(tmp_path)]) == 0
     assert len(list((tmp_path / "raw").rglob("*.parquet"))) == 2

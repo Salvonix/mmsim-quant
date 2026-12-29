@@ -11,6 +11,7 @@ def store_chain(root, chain, ts):
     ts = pd.Timestamp(ts)
     chain = chain.copy()
     chain["snapshot_ts"] = ts
+    chain["last_trade_ts"] = ts - pd.Timedelta(minutes=1)   # traded that day, like a real snapshot
     clean, _ = validate_chain(chain)
     storage.write_parquet(clean, storage.snapshot_path(root, "SPY", "chain", ts, "clean"))
 

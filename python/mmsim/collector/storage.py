@@ -1,12 +1,16 @@
 """Where snapshots live on disk, and how they are written.
 
-Layout: ``<root>/<stage>/<YYYY-MM-DD>/<SYMBOL>_<kind>_<HHMM>.parquet``, with the date and time
-in UTC. ``stage`` is ``raw`` (exactly what was downloaded) or ``clean`` (after validation).
+Layout, with ``stage`` either ``raw`` (exactly what was downloaded) or ``clean`` (after validation):
+
+* chains: ``<root>/<stage>/<YYYY-MM-DD>/<SYMBOL>_chain_<HHMM>.parquet``, date and time in UTC;
+* bars: ``<root>/<stage>/<YYYY-MM-DD>/<SYMBOL>_bars_session.parquet``, one file per New York
+  session, so a session downloaded again replaces its file instead of adding a copy.
 """
 from __future__ import annotations
 
 import os
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -24,6 +28,13 @@ def snapshot_path(root: str | os.PathLike, symbol: str, kind: str, ts: pd.Timest
     ts = pd.Timestamp(ts)
     ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
     return Path(root) / stage / ts.strftime("%Y-%m-%d") / f"{symbol.upper()}_{kind}_{ts:%H%M}.parquet"
+
+
+def session_path(root: str | os.PathLike, symbol: str, day: date, stage: str = "raw") -> Path:
+    """Where one session's 1-minute bars are stored."""
+    if stage not in STAGES:
+        raise ValueError(f"stage must be one of {STAGES}, got {stage!r}")
+    return Path(root) / stage / day.isoformat() / f"{symbol.upper()}_bars_session.parquet"
 
 
 def write_parquet(df: pd.DataFrame, path: str | os.PathLike) -> Path:

@@ -2,7 +2,10 @@
 
     python -m mmsim.collector --symbol SPY --what bars,chain --root data
 
-Exit code 0 if every requested kind was stored clean, 1 otherwise. The raw download is stored
+Bars: the last 7 days are downloaded and every complete session not yet stored is saved (see
+``backfill``). Chain: one snapshot, stored under the current time.
+
+Exit code 0 if every requested kind succeeded, 1 otherwise. A chain's raw download is stored
 even when validation fails, so nothing fetched is lost.
 """
 from __future__ import annotations
@@ -12,22 +15,23 @@ import sys
 
 import pandas as pd
 
-from mmsim.collector import fetch, storage, validate
+from mmsim.collector import backfill, fetch, storage, validate
 
 
-def run(symbol: str, kinds: list[str], root: str, interval: str, max_days: int | None) -> int:
-    now = pd.Timestamp.now(tz="UTC")
+def run(symbol: str, kinds: list[str], root: str, interval: str, max_days: int | None,
+        now: pd.Timestamp | None = None) -> int:
+    now = pd.Timestamp.now(tz="UTC") if now is None else now
     failures = 0
     for kind in kinds:
         try:
             if kind == "bars":
-                raw = fetch.fetch_bars(symbol, interval=interval)
-                check = validate.validate_bars
-            else:
-                raw = fetch.fetch_chain(symbol, max_days=max_days, now=now)
-                check = validate.validate_chain
+                raw = fetch.fetch_bars(symbol, interval=interval, period="7d")
+                for line in backfill.store_sessions(raw, root, symbol, now):
+                    print(line)
+                continue
+            raw = fetch.fetch_chain(symbol, max_days=max_days, now=now)
             storage.write_parquet(raw, storage.snapshot_path(root, symbol, kind, now, "raw"))
-            clean, report = check(raw)
+            clean, report = validate.validate_chain(raw)
             path = storage.write_parquet(clean, storage.snapshot_path(root, symbol, kind, now, "clean"))
             print(f"{report} -> {path}")
         except RuntimeError as exc:  # includes ValidationError

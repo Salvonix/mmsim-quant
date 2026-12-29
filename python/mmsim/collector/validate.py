@@ -59,7 +59,8 @@ def validate_chain(df: pd.DataFrame, min_rows: int = 100) -> tuple[pd.DataFrame,
 
     A row is dropped when the strike is missing or not positive, bid or ask is negative or missing,
     both bid and ask are zero, the quote is crossed (bid > ask with ask > 0), T is not positive,
-    or the same contract appears twice. ``mid`` is recomputed.
+    or the same contract appears twice. ``mid`` is recomputed. The whole chain is rejected
+    when no contract traded on the snapshot's own day (a holiday or pre-open snapshot).
     """
     rep = Report("chain", len(df))
     bid, ask = df["bid"], df["ask"]
@@ -82,4 +83,19 @@ def validate_chain(df: pd.DataFrame, min_rows: int = 100) -> tuple[pd.DataFrame,
         raise ValidationError(f"chain has sides {sorted(sides)}, expected both C and P")
     if not np.isfinite(out["spot"]).all():
         raise ValidationError("chain has no usable spot price")
+    _require_fresh(out)
     return out, rep
+
+
+def _require_fresh(chain: pd.DataFrame) -> None:
+    """Reject a chain with no trade on the snapshot's own New York day.
+
+    On a holiday, or before the open, Yahoo still serves the last session's quotes; storing
+    them under today's date would look like a real snapshot.
+    """
+    ny = "America/New_York"
+    snap_day = pd.Timestamp(chain["snapshot_ts"].iloc[0]).tz_convert(ny).date()
+    newest = pd.to_datetime(chain["last_trade_ts"], utc=True).max()
+    if pd.isna(newest) or newest.tz_convert(ny).date() != snap_day:
+        when = "never" if pd.isna(newest) else f"{newest.tz_convert(ny):%Y-%m-%d %H:%M} New York"
+        raise ValidationError(f"stale chain: newest trade {when}, snapshot taken on {snap_day}")

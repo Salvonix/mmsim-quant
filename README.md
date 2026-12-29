@@ -40,7 +40,7 @@ The charts below come from [`notebooks/mmsim_tour.ipynb`](notebooks/mmsim_tour.i
 
 | Phase | Status | Contents |
 |---|---|---|
-| 0. Data | Done | Yahoo Finance collector for SPY bars and option chains, validation, Parquet storage, replay in time order without look-ahead, scheduled collection on GitHub Actions |
+| 0. Data | Done | Yahoo Finance collector for SPY bars and option chains, validation, Parquet storage, replay in time order without look-ahead, scheduled collection on GitHub Actions with an NYSE calendar and bars backfill |
 | 1. Order book | Done | Price-time priority, add / cancel / reduce / modify / match, IOC, randomized differential tests against a reference book, latency benchmarks |
 | 2. Simulator | Done | Simulated venue behind a `Venue` interface (a real broker can replace it), Poisson order flow, fair value models, a fixed-spread market maker, full-session backtest |
 | 3. Strategy | Done | Fair value from optlib (Black-Scholes on a simulated SPY path), delta hedging, inventory skew, informed traders, a market maker vol different from the market's, vol estimation from quotes |
@@ -234,7 +234,7 @@ for event in ReplaySource("SPY", start="2026-12-21", end="2026-12-22", root="dat
     print(event.ts, state.spot)
 ```
 
-`.github/workflows/collect.yml` collects automatically on weekdays during US market hours (the chain every 30 minutes, the day's bars after the close) and commits the clean files to the `data` branch, so `main` stays code-only. Run it by hand from Actions → Collect market data → Run workflow.
+`.github/workflows/collect.yml` collects automatically and commits the clean files to the `data` branch, so `main` stays code-only. GitHub often starts scheduled runs late or skips them, so every run is safe to repeat: the option chain is taken every 10 minutes while the New York session is open (the collector knows the NYSE holiday calendar and early closes), and the 1-minute bars are backfilled on every run, storing each complete session of the past 7 days that is missing. Each run's summary lists the sessions stored. Run it by hand from Actions → Collect market data → Run workflow.
 
 ## Performance
 

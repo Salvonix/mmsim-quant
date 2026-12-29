@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 import pytest
 
 from mmsim.collector.validate import ValidationError, validate_bars, validate_chain
@@ -72,3 +73,11 @@ def test_bars_rules(raw_bars):
     assert rep.rows_out == 27
     assert clean["ts"].is_monotonic_increasing and clean["ts"].is_unique
     assert "27 kept" in str(rep)
+
+
+def test_stale_chain_is_rejected(raw_chain):
+    # A holiday snapshot: Yahoo still serves the previous session's quotes.
+    stale = raw_chain.copy()
+    stale["last_trade_ts"] = pd.Timestamp("2026-12-11 20:59", tz="UTC")
+    with pytest.raises(ValidationError, match="stale chain"):
+        validate_chain(stale)

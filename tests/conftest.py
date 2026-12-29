@@ -13,7 +13,7 @@ def yahoo_side(strikes, bid, ask, prefix="SPY261218C"):
     n = len(strikes)
     return pd.DataFrame({
         "contractSymbol": [f"{prefix}{int(k * 1000):08d}" for k in strikes],
-        "lastTradeDate": pd.Timestamp("2026-12-12 20:59", tz="UTC"),
+        "lastTradeDate": pd.Timestamp("2026-12-14 14:59", tz="UTC"),
         "strike": strikes,
         "lastPrice": np.asarray(bid, float) + 0.01,
         "bid": bid,
